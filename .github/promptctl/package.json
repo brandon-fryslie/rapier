@@ -4,7 +4,7 @@
     "Sébastien Crozet <developer@crozet.re>"
   ],
   "description": "Promptctl's temporary fork of Rapier 2D with soft contact impulses and force events. Includes WebAssembly.",
-  "version": "0.21.0-promptctl.2",
+  "version": "0.21.0-promptctl.3",
   "gitHead": "8af797f87451c94c7a9b10cdfb21a0d7fa7f661b",
   "license": "Apache-2.0",
   "repository": {

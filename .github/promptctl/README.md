@@ -4,10 +4,28 @@ Promptctl maintains this temporary, unofficial build of [Rapier](https://rapier.
 
 This package contains the standard 2D compatibility build with WebAssembly embedded. It is based on Rapier's 0.21.0 JavaScript bindings. [Our changes](https://github.com/dimforge/rapier/pull/1115) enable contact force events for deformable surfaces and expose snapshots of the solver's contact impulses between two soft surfaces.
 
-## Read the last step
+## Receive force events
+
+For a pair of colliders `a` and `b` in an initialized world, enable force events on at least one collider. Pass the queue to each step and drain it before the next step.
 
 ```ts
-world.step()
+import { ActiveEvents, EventQueue } from "@promptctl/rapier2d-compat"
+
+a.setActiveEvents(a.activeEvents() | ActiveEvents.CONTACT_FORCE_EVENTS)
+const events = new EventQueue(true)
+try {
+    world.step(events)
+    events.drainContactForceEvents(event => {
+        console.log(event.collider1(), event.collider2(), event.totalForceMagnitude())
+    })
+} finally {
+    events.free()
+}
+```
+
+## Read the last step's soft contact impulses
+
+```ts
 for (const { normal, impulse, tangentImpulse } of world.softContactImpulses(a, b)) {
     if (impulse > 0) console.log(normal, impulse, tangentImpulse)
 }
