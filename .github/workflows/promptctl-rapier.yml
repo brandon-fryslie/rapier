@@ -1,0 +1,59 @@
+name: Publish Promptctl Rapier 2D
+
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        if: github.repository == 'brandon-fryslie/rapier' && github.ref == 'refs/heads/master'
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: bindings/typescript
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+            - name: Build and test the upstream compatibility packages
+              run: |
+                  rustup target add wasm32-unknown-unknown
+                  npm ci
+                  ./builds/prepare_builds/prepare_all_projects.sh
+                  cd rapier-compat
+                  npm ci
+                  npm run build
+                  npm test -- --runInBand
+            - name: Exercise the ordinary 2D build used by Candybar
+              working-directory: bindings/typescript/rapier-compat
+              run: |
+                  npm test -- --runInBand --runTestsByPath tests/World2d.test.ts \
+                    --moduleNameMapper='{"^\\.\\./builds/2d-deterministic/pkg$":"<rootDir>/builds/2d/pkg"}'
+            - name: Pack only the scoped 2D compatibility build
+              working-directory: bindings/typescript/rapier-compat/builds/2d/pkg
+              run: |
+                  cp "$GITHUB_WORKSPACE"/.github/promptctl/{package.json,README.md} .
+                  npm pack --ignore-scripts
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: rapier2d-compat
+                  path: bindings/typescript/rapier-compat/builds/2d/pkg/promptctl-rapier2d-compat-*.tgz
+                  if-no-files-found: error
+    publish:
+        needs: build
+        runs-on: ubuntu-latest
+        permissions:
+            id-token: write
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  name: rapier2d-compat
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+            - run: npm publish ./promptctl-rapier2d-compat-*.tgz --ignore-scripts --access public --tag latest --provenance
