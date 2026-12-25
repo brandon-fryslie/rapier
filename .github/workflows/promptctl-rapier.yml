@@ -2,6 +2,11 @@ name: Publish Promptctl Rapier 2D
 
 on:
     workflow_dispatch:
+        inputs:
+            release_sha256:
+                description: Reuse this version's GitHub release tarball by SHA-256, or leave blank to build from source
+                required: false
+                type: string
 
 permissions:
     contents: read
@@ -20,7 +25,18 @@ jobs:
             - uses: actions/setup-node@v4
               with:
                   node-version: 24
+            - name: Verify the existing GitHub release for this version
+              if: inputs.release_sha256 != ''
+              working-directory: .
+              env:
+                  EXPECTED: ${{ inputs.release_sha256 }}
+              run: |
+                  version=$(node -p "require('./.github/promptctl/package.json').version")
+                  tag="promptctl-rapier2d-compat-$version"
+                  curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$tag.tgz" -o "$tag.tgz"
+                  test "$(sha256sum "$tag.tgz" | cut -d' ' -f1)" = "$EXPECTED"
             - name: Build and test the upstream compatibility packages
+              if: inputs.release_sha256 == ''
               run: |
                   rustup target add wasm32-unknown-unknown
                   npm ci
@@ -30,19 +46,21 @@ jobs:
                   npm run build
                   npm test -- --runInBand
             - name: Exercise the ordinary 2D build used by Candybar
+              if: inputs.release_sha256 == ''
               working-directory: bindings/typescript/rapier-compat
               run: |
                   npm test -- --runInBand --runTestsByPath tests/World2d.test.ts \
                     --moduleNameMapper='{"^\\.\\./builds/2d-deterministic/pkg$":"<rootDir>/builds/2d/pkg"}'
             - name: Pack only the scoped 2D compatibility build
+              if: inputs.release_sha256 == ''
               working-directory: bindings/typescript/rapier-compat/builds/2d/pkg
               run: |
                   cp "$GITHUB_WORKSPACE"/.github/promptctl/{package.json,README.md} .
-                  npm pack --ignore-scripts
+                  npm pack --ignore-scripts --pack-destination "$GITHUB_WORKSPACE"
             - uses: actions/upload-artifact@v4
               with:
                   name: rapier2d-compat
-                  path: bindings/typescript/rapier-compat/builds/2d/pkg/promptctl-rapier2d-compat-*.tgz
+                  path: promptctl-rapier2d-compat-*.tgz
                   if-no-files-found: error
     publish:
         needs: build
@@ -56,4 +74,4 @@ jobs:
             - uses: actions/setup-node@v4
               with:
                   node-version: 24
-            - run: npm publish ./promptctl-rapier2d-compat-*.tgz --ignore-scripts --access public --tag latest --provenance
+            - run: npm publish ./promptctl-rapier2d-compat-*.tgz --ignore-scripts --access public --tag latest --provenance --loglevel=verbose
