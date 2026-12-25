@@ -1556,6 +1556,33 @@ export class Collider {
     }
 
     /**
+     * Computes the world-space axis-aligned bounding box of this collider.
+     */
+    public computeAabb(): {mins: Vector; maxs: Vector} {
+        this.colliderSet.raw.coComputeAabb(this.handle, scratchBuffer);
+        // #if DIM2
+        return {
+            mins: VectorOps.new(scratchBuffer[0], scratchBuffer[1]),
+            maxs: VectorOps.new(scratchBuffer[2], scratchBuffer[3]),
+        };
+        // #endif
+        // #if DIM3
+        return {
+            mins: VectorOps.new(
+                scratchBuffer[0],
+                scratchBuffer[1],
+                scratchBuffer[2],
+            ),
+            maxs: VectorOps.new(
+                scratchBuffer[3],
+                scratchBuffer[4],
+                scratchBuffer[5],
+            ),
+        };
+        // #endif
+    }
+
+    /**
      * Computes one pair of contact points between the collider and the given collider.
      *
      * @param collider2 - The second collider.

@@ -1,12 +1,12 @@
 use crate::geometry::{RawPointProjection, RawRayIntersection, RawShapeCastHit, RawShapeContact};
 use crate::math::{RawRotation, RawVector};
 use rapier::geometry::{Shape, SharedShape, TriMeshFlags};
-use rapier::math::{IVector, Pose, Rotation, Vector, DIM};
+use rapier::math::{DIM, IVector, Pose, Rotation, Vector};
 use rapier::parry::query;
 use rapier::parry::query::{
     DefaultQueryDispatcher, NonlinearRigidMotion, QueryDispatcher, Ray, ShapeCastOptions,
 };
-use rapier::parry::transformation::vhacd::{VHACDParameters, VHACD};
+use rapier::parry::transformation::vhacd::{VHACD, VHACDParameters};
 #[cfg(feature = "dim3")]
 use rapier::parry::utils::Array2;
 use wasm_bindgen::prelude::*;
@@ -137,8 +137,15 @@ impl SharedShapeUtility for SharedShape {
     }
 
     fn intersectsShape(&self, shapePos1: &Pose, shape2: &dyn Shape, shapePos2: &Pose) -> bool {
-        query::intersection_test(shapePos1, &*self.0, shapePos2, shape2)
-            .is_ok_and(|hit| hit.intersecting)
+        #[cfg(feature = "dim2")]
+        {
+            return oriented_polyline_2d::shapes_intersect(shapePos1, &*self.0, shapePos2, shape2);
+        }
+        #[cfg(feature = "dim3")]
+        {
+            query::intersection_test(shapePos1, &*self.0, shapePos2, shape2)
+                .is_ok_and(|hit| hit.intersecting)
+        }
     }
 
     fn contactShape(
@@ -148,14 +155,31 @@ impl SharedShapeUtility for SharedShape {
         shapePos2: &Pose,
         prediction: f32,
     ) -> Option<RawShapeContact> {
-        query::contact(shapePos1, &*self.0, shapePos2, shape2, prediction)
-            .ok()
-            .flatten()
-            .map(|contact| RawShapeContact { contact })
+        #[cfg(feature = "dim2")]
+        {
+            return oriented_polyline_2d::contact_shapes(
+                shapePos1, &*self.0, shapePos2, shape2, prediction,
+            )
+            .map(|contact| RawShapeContact { contact });
+        }
+        #[cfg(feature = "dim3")]
+        {
+            query::contact(shapePos1, &*self.0, shapePos2, shape2, prediction)
+                .ok()
+                .flatten()
+                .map(|contact| RawShapeContact { contact })
+        }
     }
 
     fn containsPoint(&self, shapePos: &Pose, point: &Vector) -> bool {
-        self.as_ref().contains_point(shapePos, *point)
+        #[cfg(feature = "dim2")]
+        {
+            return oriented_polyline_2d::shape_contains_point(shapePos, self.as_ref(), *point);
+        }
+        #[cfg(feature = "dim3")]
+        {
+            self.as_ref().contains_point(shapePos, *point)
+        }
     }
 
     fn projectPoint(&self, shapePos: &Pose, point: &Vector, solid: bool) -> RawPointProjection {
@@ -1531,4 +1555,835 @@ fn compound_with_flags(parts: Vec<(Pose, SharedShape)>, flags: u32) -> SharedSha
     use rapier::parry::shape::{Compound, CompoundFlags};
     let flags = CompoundFlags::from_bits(flags as u8).unwrap_or_default();
     SharedShape::new(Compound::with_flags(parts, flags, None))
+}
+
+#[cfg(feature = "dim2")]
+mod oriented_polyline_2d {
+    use rapier::geometry::Shape;
+    use rapier::math::{Pose, Vector};
+    use rapier::parry::query::{self, Contact};
+    use rapier::parry::shape::{Polyline, PolylineFlags, TypedShape};
+
+    #[derive(Copy, Clone)]
+    struct PolyEdge {
+        a: Vector,
+        b: Vector,
+        outward: Vector,
+    }
+
+    struct WorldPoly {
+        edges: Vec<PolyEdge>,
+    }
+
+    fn solid_polyline(shape: &dyn Shape) -> Option<&Polyline> {
+        let poly = shape.as_polyline()?;
+        if !poly.flags().contains(PolylineFlags::ORIENTED) {
+            return None;
+        }
+        let indices = poly.indices();
+        if indices.len() < 3 {
+            return None;
+        }
+        let n_verts = poly.vertices().len();
+        let mut balance = vec![0i32; n_verts];
+        for &[a, b] in indices {
+            let (ai, bi) = (a as usize, b as usize);
+            if ai >= n_verts || bi >= n_verts || ai == bi {
+                return None;
+            }
+            balance[ai] += 1;
+            balance[bi] -= 1;
+        }
+        balance.into_iter().all(|b| b == 0).then_some(poly)
+    }
+
+    fn has_solid_polyline(shape: &dyn Shape) -> bool {
+        solid_polyline(shape).is_some()
+            || shape
+                .as_compound()
+                .is_some_and(|c| c.shapes().iter().any(|(_, s)| has_solid_polyline(&**s)))
+    }
+
+    impl WorldPoly {
+        fn from_polyline(pos: &Pose, poly: &Polyline) -> Option<Self> {
+            let verts: Vec<Vector> = poly.vertices().iter().map(|&v| *pos * v).collect();
+            let twice_area: f32 = poly
+                .indices()
+                .iter()
+                .map(|&[a, b]| {
+                    let pa = verts[a as usize];
+                    let pb = verts[b as usize];
+                    pa.x * pb.y - pa.y * pb.x
+                })
+                .sum();
+            let sign = if twice_area >= 0.0 { 1.0 } else { -1.0 };
+            let mut edges = Vec::with_capacity(poly.indices().len());
+            for &[a, b] in poly.indices() {
+                let pa = verts[a as usize];
+                let pb = verts[b as usize];
+                let d = pb - pa;
+                let len = d.length();
+                if len > 1.0e-9 {
+                    edges.push(PolyEdge {
+                        a: pa,
+                        b: pb,
+                        outward: Vector::new(sign * d.y / len, -sign * d.x / len),
+                    });
+                }
+            }
+            (edges.len() >= 3).then_some(Self { edges })
+        }
+
+        fn from_loop(pos: &Pose, local_pts: &[Vector]) -> Option<Self> {
+            if local_pts.len() < 3 {
+                return None;
+            }
+            let verts: Vec<Vector> = local_pts.iter().map(|&v| *pos * v).collect();
+            let n = verts.len();
+            let twice_area: f32 = (0..n)
+                .map(|i| {
+                    let pa = verts[i];
+                    let pb = verts[(i + 1) % n];
+                    pa.x * pb.y - pa.y * pb.x
+                })
+                .sum();
+            if twice_area.abs() <= 1.0e-14 {
+                return None;
+            }
+            let sign = if twice_area >= 0.0 { 1.0 } else { -1.0 };
+            let mut edges = Vec::with_capacity(n);
+            for i in 0..n {
+                let pa = verts[i];
+                let pb = verts[(i + 1) % n];
+                let d = pb - pa;
+                let len = d.length();
+                if len > 1.0e-9 {
+                    edges.push(PolyEdge {
+                        a: pa,
+                        b: pb,
+                        outward: Vector::new(sign * d.y / len, -sign * d.x / len),
+                    });
+                }
+            }
+            (edges.len() >= 3).then_some(Self { edges })
+        }
+
+        fn from_cuboid(pos: &Pose, he: Vector) -> Option<Self> {
+            Self::from_loop(
+                pos,
+                &[
+                    Vector::new(-he.x, -he.y),
+                    Vector::new(he.x, -he.y),
+                    Vector::new(he.x, he.y),
+                    Vector::new(-he.x, he.y),
+                ],
+            )
+        }
+
+        fn contains_point(&self, p: Vector) -> bool {
+            let mut inside = false;
+            for e in &self.edges {
+                let (a, b) = (e.a, e.b);
+                let ab = b - a;
+                let len_sq = ab.length_squared();
+                if len_sq > 0.0 {
+                    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+                    if (a + ab * t - p).length_squared() <= 1.0e-14 {
+                        return true;
+                    }
+                }
+                if (a.y > p.y) != (b.y > p.y) {
+                    let x_cross = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+                    if p.x < x_cross {
+                        inside = !inside;
+                    }
+                }
+            }
+            inside
+        }
+
+        fn project_point(&self, p: Vector) -> (Vector, Vector, f32) {
+            let mut best_d2 = f32::INFINITY;
+            let mut best_q = p;
+            let mut best_n = Vector::Y;
+            for e in &self.edges {
+                let ab = e.b - e.a;
+                let len_sq = ab.length_squared();
+                let t = if len_sq > 0.0 {
+                    ((p - e.a).dot(ab) / len_sq).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let q = e.a + ab * t;
+                let d2 = (p - q).length_squared();
+                if d2 < best_d2 {
+                    best_d2 = d2;
+                    best_q = q;
+                    best_n = e.outward;
+                }
+            }
+            (best_q, best_n, best_d2.sqrt())
+        }
+    }
+
+    fn flip_contact(c: Contact) -> Contact {
+        Contact::new(c.point2, c.point1, c.normal2, c.normal1, c.dist)
+    }
+
+    fn best_contact(a: Option<Contact>, b: Option<Contact>) -> Option<Contact> {
+        match (a, b) {
+            (Some(ca), Some(cb)) => Some(if cb.dist < ca.dist { cb } else { ca }),
+            (Some(ca), None) => Some(ca),
+            (None, Some(cb)) => Some(cb),
+            (None, None) => None,
+        }
+    }
+
+    fn cross2(a: Vector, b: Vector) -> f32 {
+        a.x * b.y - a.y * b.x
+    }
+
+    fn segment_closest_points(
+        a1: Vector,
+        b1: Vector,
+        a2: Vector,
+        b2: Vector,
+    ) -> (Vector, Vector, f32) {
+        let d1 = b1 - a1;
+        let d2 = b2 - a2;
+        let denom = cross2(d1, d2);
+        if denom.abs() > 1.0e-12 {
+            let t = cross2(a2 - a1, d2) / denom;
+            let u = cross2(a2 - a1, d1) / denom;
+            if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                let p = a1 + d1 * t;
+                return (p, p, 0.0);
+            }
+        }
+        let candidates = [
+            {
+                let len2 = d2.length_squared();
+                let u = if len2 > 0.0 {
+                    ((a1 - a2).dot(d2) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (a1, a2 + d2 * u)
+            },
+            {
+                let len2 = d2.length_squared();
+                let u = if len2 > 0.0 {
+                    ((b1 - a2).dot(d2) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (b1, a2 + d2 * u)
+            },
+            {
+                let len1 = d1.length_squared();
+                let t = if len1 > 0.0 {
+                    ((a2 - a1).dot(d1) / len1).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (a1 + d1 * t, a2)
+            },
+            {
+                let len1 = d1.length_squared();
+                let t = if len1 > 0.0 {
+                    ((b2 - a1).dot(d1) / len1).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (a1 + d1 * t, b2)
+            },
+        ];
+        let mut best = (candidates[0].0, candidates[0].1, f32::INFINITY);
+        for (q1, q2) in candidates {
+            let d2 = (q2 - q1).length_squared();
+            if d2 < best.2 {
+                best = (q1, q2, d2);
+            }
+        }
+        best
+    }
+
+    fn push_unique_normal(normals: &mut Vec<Vector>, n: Vector) {
+        if let Some(unit) = n.try_normalize() {
+            if !normals.iter().any(|m| m.dot(unit) > 0.999_999) {
+                normals.push(unit);
+            }
+        }
+    }
+
+    #[derive(Copy, Clone)]
+    struct SlabTrap {
+        lo_l: f32,
+        hi_l: f32,
+        lo_r: f32,
+        hi_r: f32,
+    }
+
+    fn poly_slab_traps(
+        poly: &WorldPoly,
+        t: Vector,
+        n: Vector,
+        tau_l: f32,
+        tau_r: f32,
+    ) -> Vec<SlabTrap> {
+        let tau_mid = 0.5 * (tau_l + tau_r);
+        let mut crossings: Vec<(f32, f32, f32)> = Vec::new();
+        for e in &poly.edges {
+            let ta = e.a.dot(t);
+            let tb = e.b.dot(t);
+            let (min_t, max_t) = if ta <= tb { (ta, tb) } else { (tb, ta) };
+            if min_t <= tau_l && max_t >= tau_r {
+                let dt = tb - ta;
+                let sa = e.a.dot(n);
+                let ds = e.b.dot(n) - sa;
+                let s_l = sa + ((tau_l - ta) / dt) * ds;
+                let s_m = sa + ((tau_mid - ta) / dt) * ds;
+                let s_r = sa + ((tau_r - ta) / dt) * ds;
+                crossings.push((s_m, s_l, s_r));
+            }
+        }
+        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut traps = Vec::with_capacity(crossings.len() / 2);
+        let mut i = 0;
+        while i + 1 < crossings.len() {
+            let low = crossings[i];
+            let high = crossings[i + 1];
+            traps.push(SlabTrap {
+                lo_l: low.1.min(high.1),
+                hi_l: low.1.max(high.1),
+                lo_r: low.2.min(high.2),
+                hi_r: low.2.max(high.2),
+            });
+            i += 2;
+        }
+        traps
+    }
+
+    struct SeparationWitness {
+        delta: f32,
+        point1: Vector,
+    }
+
+    fn directional_separation(
+        p1: &WorldPoly,
+        p2_traps_at: impl Fn(Vector, Vector, f32, f32, &mut Vec<SlabTrap>),
+        p2_taus: &[Vector],
+        n: Vector,
+    ) -> Option<SeparationWitness> {
+        let t = Vector::new(-n.y, n.x);
+        let mut p1_min_t = f32::INFINITY;
+        let mut p1_max_t = f32::NEG_INFINITY;
+        let mut taus: Vec<f32> = Vec::with_capacity(p1.edges.len() + p2_taus.len() + 2);
+        for e in &p1.edges {
+            let tau = e.a.dot(t);
+            p1_min_t = p1_min_t.min(tau);
+            p1_max_t = p1_max_t.max(tau);
+            taus.push(tau);
+        }
+        let mut p2_min_t = f32::INFINITY;
+        let mut p2_max_t = f32::NEG_INFINITY;
+        for &v in p2_taus {
+            let tau = v.dot(t);
+            p2_min_t = p2_min_t.min(tau);
+            p2_max_t = p2_max_t.max(tau);
+            taus.push(tau);
+        }
+        let slab_lo = p1_min_t.max(p2_min_t);
+        let slab_hi = p1_max_t.min(p2_max_t);
+        if slab_hi - slab_lo <= 1.0e-7 {
+            return None;
+        }
+        taus.retain(|&tau| tau >= slab_lo && tau <= slab_hi);
+        taus.push(slab_lo);
+        taus.push(slab_hi);
+        taus.sort_by(|a, b| a.total_cmp(b));
+
+        #[derive(Copy, Clone)]
+        struct Forbidden {
+            lo: f32,
+            hi: f32,
+            tau_l: f32,
+            tau_r: f32,
+            gap_l: f32,
+            gap_r: f32,
+            s1_l: f32,
+            s1_r: f32,
+        }
+
+        let mut forbidden: Vec<Forbidden> = Vec::new();
+        let mut traps2 = Vec::new();
+        for w in taus.windows(2) {
+            let (tau_l, tau_r) = (w[0], w[1]);
+            if tau_r - tau_l <= 1.0e-7 {
+                continue;
+            }
+            let traps1 = poly_slab_traps(p1, t, n, tau_l, tau_r);
+            if traps1.is_empty() {
+                continue;
+            }
+            traps2.clear();
+            p2_traps_at(t, n, tau_l, tau_r, &mut traps2);
+            if traps2.is_empty() {
+                continue;
+            }
+            for a in &traps1 {
+                for b in &traps2 {
+                    let lo = (a.lo_l - b.hi_l).min(a.lo_r - b.hi_r);
+                    let gap_l = a.hi_l - b.lo_l;
+                    let gap_r = a.hi_r - b.lo_r;
+                    let hi = gap_l.max(gap_r);
+                    if hi > 1.0e-7 {
+                        forbidden.push(Forbidden {
+                            lo,
+                            hi,
+                            tau_l,
+                            tau_r,
+                            gap_l,
+                            gap_r,
+                            s1_l: a.hi_l,
+                            s1_r: a.hi_r,
+                        });
+                    }
+                }
+            }
+        }
+
+        if !forbidden.iter().any(|f| f.lo < -1.0e-7 && f.hi > 1.0e-7) {
+            return None;
+        }
+        forbidden.sort_by(|a, b| a.lo.total_cmp(&b.lo));
+
+        let mut delta = 0.0f32;
+        let mut active_end = 0usize;
+        for (idx, f) in forbidden.iter().enumerate() {
+            let blocks = if delta == 0.0 {
+                f.lo < -1.0e-7
+            } else {
+                f.lo < delta - 1.0e-7
+            };
+            if blocks {
+                if f.hi > delta {
+                    delta = f.hi;
+                }
+                active_end = idx + 1;
+            } else if delta > 0.0 && f.lo >= delta - 1.0e-7 {
+                break;
+            }
+        }
+        if !(delta > 0.0) {
+            return None;
+        }
+
+        let tol = (1.0e-3 * delta).max(1.0e-5);
+        let mut patch_min = f32::INFINITY;
+        let mut patch_max = f32::NEG_INFINITY;
+        for f in &forbidden[..active_end] {
+            if f.hi >= delta - tol {
+                if f.gap_l >= delta - tol {
+                    patch_min = patch_min.min(f.tau_l);
+                    patch_max = patch_max.max(f.tau_l);
+                }
+                if f.gap_r >= delta - tol {
+                    patch_min = patch_min.min(f.tau_r);
+                    patch_max = patch_max.max(f.tau_r);
+                }
+            }
+        }
+        let tau_c = if patch_min.is_finite() && patch_max.is_finite() {
+            0.5 * (patch_min + patch_max)
+        } else {
+            0.5 * (slab_lo + slab_hi)
+        };
+        let mut best_s1 = 0.0f32;
+        let mut best_gap = f32::NEG_INFINITY;
+        for f in &forbidden[..active_end] {
+            if f.hi >= delta - tol && tau_c >= f.tau_l - 1.0e-5 && tau_c <= f.tau_r + 1.0e-5 {
+                let u = ((tau_c - f.tau_l) / (f.tau_r - f.tau_l)).clamp(0.0, 1.0);
+                let gap = f.gap_l + u * (f.gap_r - f.gap_l);
+                if gap > best_gap {
+                    best_gap = gap;
+                    best_s1 = f.s1_l + u * (f.s1_r - f.s1_l);
+                }
+            }
+        }
+        if !best_gap.is_finite() {
+            for f in &forbidden[..active_end] {
+                if f.hi > best_gap {
+                    best_gap = f.hi;
+                    best_s1 = if f.gap_l >= f.gap_r { f.s1_l } else { f.s1_r };
+                }
+            }
+        }
+        Some(SeparationWitness {
+            delta,
+            point1: t * tau_c + n * best_s1,
+        })
+    }
+
+    fn contact_poly_vs_poly(
+        p1: &WorldPoly,
+        p2: &WorldPoly,
+        r2: f32,
+        prediction: f32,
+    ) -> Option<Contact> {
+        let mut best_d2 = f32::INFINITY;
+        let mut best_q1 = p1.edges[0].a;
+        let mut best_q2 = p2.edges[0].a;
+        let mut touch_n = p1.edges[0].outward;
+        for e1 in &p1.edges {
+            for e2 in &p2.edges {
+                let (q1, q2, d2) = segment_closest_points(e1.a, e1.b, e2.a, e2.b);
+                if d2 < best_d2 {
+                    best_d2 = d2;
+                    best_q1 = q1;
+                    best_q2 = q2;
+                    touch_n = (e1.outward - e2.outward)
+                        .try_normalize()
+                        .unwrap_or(e1.outward);
+                }
+            }
+        }
+
+        if best_d2 > 1.0e-14 {
+            let p2_in_p1 = p1.contains_point(p2.edges[0].a);
+            let p1_in_p2 = !p2_in_p1 && p2.contains_point(p1.edges[0].a);
+            if !p2_in_p1 && !p1_in_p2 {
+                let d_boundary = best_d2.sqrt();
+                let dist = d_boundary - r2;
+                if dist > prediction {
+                    return None;
+                }
+                let n1 = (best_q2 - best_q1) / d_boundary;
+                return Some(Contact::new(best_q1, best_q2 - n1 * r2, n1, -n1, dist));
+            }
+        }
+
+        let mut candidates = Vec::with_capacity(p1.edges.len() + p2.edges.len());
+        for e1 in &p1.edges {
+            push_unique_normal(&mut candidates, e1.outward);
+        }
+        for e2 in &p2.edges {
+            push_unique_normal(&mut candidates, -e2.outward);
+        }
+        let p2_verts: Vec<Vector> = p2.edges.iter().map(|e| e.a).collect();
+        let mut best: Option<(Vector, SeparationWitness)> = None;
+        for n in candidates {
+            if let Some(w) = directional_separation(
+                p1,
+                |t, dir, tau_l, tau_r, out| {
+                    *out = poly_slab_traps(p2, t, dir, tau_l, tau_r);
+                },
+                &p2_verts,
+                n,
+            ) {
+                if best.as_ref().is_none_or(|(_, bw)| w.delta < bw.delta) {
+                    best = Some((n, w));
+                }
+            }
+        }
+
+        if let Some((n1, w)) = best {
+            let dist = -(w.delta + r2);
+            return Some(Contact::new(
+                w.point1,
+                w.point1 - n1 * (w.delta + r2),
+                n1,
+                -n1,
+                dist,
+            ));
+        }
+
+        // Measure-zero boundary touch without 2D interior overlap.
+        let dist = -r2;
+        (dist <= prediction)
+            .then(|| Contact::new(best_q1, best_q1 - touch_n * r2, touch_n, -touch_n, dist))
+    }
+
+    fn contact_poly_vs_point(
+        p1: &WorldPoly,
+        center: Vector,
+        r2: f32,
+        prediction: f32,
+    ) -> Option<Contact> {
+        let (q1, edge_n, d0) = p1.project_point(center);
+        let inside = p1.contains_point(center);
+        if !inside {
+            let dist = d0 - r2;
+            if dist > prediction {
+                return None;
+            }
+            let n1 = if d0 > 1.0e-7 {
+                (center - q1) / d0
+            } else {
+                edge_n
+            };
+            Some(Contact::new(q1, center - n1 * r2, n1, -n1, dist))
+        } else {
+            let n1 = if d0 > 1.0e-7 {
+                (q1 - center) / d0
+            } else {
+                edge_n
+            };
+            let dist = -d0 - r2;
+            Some(Contact::new(q1, center - n1 * r2, n1, -n1, dist))
+        }
+    }
+
+    fn contact_poly_vs_segment(
+        p1: &WorldPoly,
+        seg: [Vector; 2],
+        r2: f32,
+        prediction: f32,
+    ) -> Option<Contact> {
+        let seg_vec = seg[1] - seg[0];
+        if seg_vec.length_squared() <= 1.0e-14 {
+            return contact_poly_vs_point(p1, seg[0], r2, prediction);
+        }
+        let mut best_d2 = f32::INFINITY;
+        let mut best_q1 = p1.edges[0].a;
+        let mut best_q2 = seg[0];
+        let mut touch_n = p1.edges[0].outward;
+        for e1 in &p1.edges {
+            let (q1, q2, d2) = segment_closest_points(e1.a, e1.b, seg[0], seg[1]);
+            if d2 < best_d2 {
+                best_d2 = d2;
+                best_q1 = q1;
+                best_q2 = q2;
+                touch_n = e1.outward;
+            }
+        }
+        if best_d2 > 1.0e-14 && !p1.contains_point(seg[0]) {
+            let d_boundary = best_d2.sqrt();
+            let dist = d_boundary - r2;
+            if dist > prediction {
+                return None;
+            }
+            let n1 = (best_q2 - best_q1) / d_boundary;
+            return Some(Contact::new(best_q1, best_q2 - n1 * r2, n1, -n1, dist));
+        }
+
+        let mut candidates = Vec::with_capacity(p1.edges.len() + 2);
+        for e1 in &p1.edges {
+            push_unique_normal(&mut candidates, e1.outward);
+        }
+        let perp = Vector::new(seg_vec.y, -seg_vec.x);
+        push_unique_normal(&mut candidates, perp);
+        push_unique_normal(&mut candidates, -perp);
+
+        let mut best: Option<(Vector, SeparationWitness)> = None;
+        for n in candidates {
+            if let Some(w) = directional_separation(
+                p1,
+                |t, dir, tau_l, tau_r, out| {
+                    let ta = seg[0].dot(t);
+                    let tb = seg[1].dot(t);
+                    let (min_t, max_t) = if ta <= tb { (ta, tb) } else { (tb, ta) };
+                    if min_t <= tau_l && max_t >= tau_r {
+                        let dt = tb - ta;
+                        let sa = seg[0].dot(dir);
+                        let ds = seg[1].dot(dir) - sa;
+                        let s_l = sa + ((tau_l - ta) / dt) * ds;
+                        let s_r = sa + ((tau_r - ta) / dt) * ds;
+                        out.push(SlabTrap {
+                            lo_l: s_l,
+                            hi_l: s_l,
+                            lo_r: s_r,
+                            hi_r: s_r,
+                        });
+                    }
+                },
+                &seg,
+                n,
+            ) {
+                if best.as_ref().is_none_or(|(_, bw)| w.delta < bw.delta) {
+                    best = Some((n, w));
+                }
+            }
+        }
+        if let Some((n1, w)) = best {
+            let dist = -(w.delta + r2);
+            return Some(Contact::new(
+                w.point1,
+                w.point1 - n1 * (w.delta + r2),
+                n1,
+                -n1,
+                dist,
+            ));
+        }
+        let dist = -r2;
+        (dist <= prediction)
+            .then(|| Contact::new(best_q1, best_q2 - touch_n * r2, touch_n, -touch_n, dist))
+    }
+
+    pub(super) fn shape_contains_point(pos: &Pose, shape: &dyn Shape, point: Vector) -> bool {
+        if let Some(poly) = solid_polyline(shape).and_then(|p| WorldPoly::from_polyline(pos, p)) {
+            return poly.contains_point(point);
+        }
+        if let Some(comp) = shape.as_compound() {
+            return comp.shapes().iter().any(|(sub_pos, sub_shape)| {
+                shape_contains_point(&(*pos * *sub_pos), &**sub_shape, point)
+            });
+        }
+        shape.contains_point(pos, point)
+    }
+
+    pub(super) fn shapes_intersect(
+        pos1: &Pose,
+        shape1: &dyn Shape,
+        pos2: &Pose,
+        shape2: &dyn Shape,
+    ) -> bool {
+        if !has_solid_polyline(shape1) && !has_solid_polyline(shape2) {
+            return query::intersection_test(pos1, shape1, pos2, shape2)
+                .is_ok_and(|hit| hit.intersecting);
+        }
+        contact_shapes(pos1, shape1, pos2, shape2, 0.0).is_some_and(|c| c.dist <= 0.0)
+    }
+
+    pub(super) fn contact_shapes(
+        pos1: &Pose,
+        shape1: &dyn Shape,
+        pos2: &Pose,
+        shape2: &dyn Shape,
+        prediction: f32,
+    ) -> Option<Contact> {
+        if !has_solid_polyline(shape1) && !has_solid_polyline(shape2) {
+            return query::contact(pos1, shape1, pos2, shape2, prediction)
+                .ok()
+                .flatten();
+        }
+        if let Some(comp1) = shape1.as_compound() {
+            let mut best = None;
+            for (sub_pos, sub_shape) in comp1.shapes() {
+                best = best_contact(
+                    best,
+                    contact_shapes(&(*pos1 * *sub_pos), &**sub_shape, pos2, shape2, prediction),
+                );
+            }
+            return best;
+        }
+        if let Some(comp2) = shape2.as_compound() {
+            let mut best = None;
+            for (sub_pos, sub_shape) in comp2.shapes() {
+                best = best_contact(
+                    best,
+                    contact_shapes(pos1, shape1, &(*pos2 * *sub_pos), &**sub_shape, prediction),
+                );
+            }
+            return best;
+        }
+        let Some(poly1) = solid_polyline(shape1).and_then(|p| WorldPoly::from_polyline(pos1, p))
+        else {
+            return contact_shapes(pos2, shape2, pos1, shape1, prediction).map(flip_contact);
+        };
+
+        match shape2.as_typed_shape() {
+            TypedShape::Polyline(poly2) => {
+                if solid_polyline(shape2).is_some() {
+                    if let Some(wp2) = WorldPoly::from_polyline(pos2, poly2) {
+                        return contact_poly_vs_poly(&poly1, &wp2, 0.0, prediction);
+                    }
+                }
+                let mut best = None;
+                for seg in poly2.segments() {
+                    best = best_contact(
+                        best,
+                        contact_poly_vs_segment(
+                            &poly1,
+                            [*pos2 * seg.a, *pos2 * seg.b],
+                            0.0,
+                            prediction,
+                        ),
+                    );
+                }
+                best
+            }
+            TypedShape::Cuboid(cub) => WorldPoly::from_cuboid(pos2, cub.half_extents)
+                .and_then(|wp2| contact_poly_vs_poly(&poly1, &wp2, 0.0, prediction)),
+            TypedShape::RoundCuboid(rc) => {
+                WorldPoly::from_cuboid(pos2, rc.inner_shape.half_extents).and_then(|wp2| {
+                    contact_poly_vs_poly(&poly1, &wp2, rc.border_radius, prediction)
+                })
+            }
+            TypedShape::ConvexPolygon(cp) => WorldPoly::from_loop(pos2, cp.points())
+                .and_then(|wp2| contact_poly_vs_poly(&poly1, &wp2, 0.0, prediction)),
+            TypedShape::RoundConvexPolygon(rcp) => {
+                WorldPoly::from_loop(pos2, rcp.inner_shape.points()).and_then(|wp2| {
+                    contact_poly_vs_poly(&poly1, &wp2, rcp.border_radius, prediction)
+                })
+            }
+            TypedShape::Triangle(tri) => {
+                if let Some(wp2) = WorldPoly::from_loop(pos2, &[tri.a, tri.b, tri.c]) {
+                    contact_poly_vs_poly(&poly1, &wp2, 0.0, prediction)
+                } else {
+                    contact_poly_vs_segment(&poly1, [*pos2 * tri.a, *pos2 * tri.b], 0.0, prediction)
+                }
+            }
+            TypedShape::RoundTriangle(rt) => {
+                let tri = &rt.inner_shape;
+                if let Some(wp2) = WorldPoly::from_loop(pos2, &[tri.a, tri.b, tri.c]) {
+                    contact_poly_vs_poly(&poly1, &wp2, rt.border_radius, prediction)
+                } else {
+                    contact_poly_vs_segment(
+                        &poly1,
+                        [*pos2 * tri.a, *pos2 * tri.b],
+                        rt.border_radius,
+                        prediction,
+                    )
+                }
+            }
+            TypedShape::Ball(ball) => {
+                contact_poly_vs_point(&poly1, pos2.translation, ball.radius, prediction)
+            }
+            TypedShape::Segment(seg) => {
+                contact_poly_vs_segment(&poly1, [*pos2 * seg.a, *pos2 * seg.b], 0.0, prediction)
+            }
+            TypedShape::Capsule(cap) => contact_poly_vs_segment(
+                &poly1,
+                [*pos2 * cap.segment.a, *pos2 * cap.segment.b],
+                cap.radius,
+                prediction,
+            ),
+            TypedShape::TriMesh(tm) => {
+                let mut best = None;
+                for i in 0..tm.num_triangles() {
+                    let tri = tm.triangle(i as u32);
+                    let c = if let Some(wp2) = WorldPoly::from_loop(pos2, &[tri.a, tri.b, tri.c]) {
+                        contact_poly_vs_poly(&poly1, &wp2, 0.0, prediction)
+                    } else {
+                        contact_poly_vs_segment(
+                            &poly1,
+                            [*pos2 * tri.a, *pos2 * tri.b],
+                            0.0,
+                            prediction,
+                        )
+                    };
+                    best = best_contact(best, c);
+                }
+                best
+            }
+            TypedShape::HalfSpace(hs) => {
+                let n_hs = pos2.rotation * hs.normal;
+                let mut best_d = f32::INFINITY;
+                let mut best_p1 = poly1.edges[0].a;
+                for e in &poly1.edges {
+                    let d = (e.a - pos2.translation).dot(n_hs);
+                    if d < best_d {
+                        best_d = d;
+                        best_p1 = e.a;
+                    }
+                }
+                (best_d <= prediction)
+                    .then(|| Contact::new(best_p1, best_p1 - n_hs * best_d, -n_hs, n_hs, best_d))
+            }
+            _ => query::contact(pos1, shape1, pos2, shape2, prediction)
+                .ok()
+                .flatten(),
+        }
+    }
 }

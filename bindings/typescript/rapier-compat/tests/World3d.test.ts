@@ -76,5 +76,11 @@ describe("3d/World", () => {
         expect(worldHit).not.toBeNull();
         expect(worldHit.collider.handle).toBe(target.handle);
         expect(worldHit.time_of_impact).toBeCloseTo(hit.time_of_impact, 5);
+
+        const aabb = target.computeAabb();
+        expect(aabb.mins.x).toBeCloseTo(-0.5, 5);
+        expect(aabb.mins.y).toBeCloseTo(0.2, 5);
+        expect(aabb.maxs.y).toBeCloseTo(0.4, 5);
+        expect(aabb.maxs.z).toBeCloseTo(0.1, 5);
     });
 });

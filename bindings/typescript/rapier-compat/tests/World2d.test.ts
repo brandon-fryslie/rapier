@@ -216,4 +216,77 @@ describe("2d/World", () => {
         }
         expect(forceEvents).toBeGreaterThan(0);
     });
+
+    test("oriented 2D deformable polyline colliders report solid interior contacts, outward normals, and world AABBs", () => {
+        const stripBox = (x: number, y: number, w: number, h: number) =>
+            world
+                .createSoftBody(
+                    SoftBodyDesc.grid(
+                        new Vector2(x + w / 2, y + h / 2),
+                        new Vector2(w / 2, h / 2),
+                        9,
+                        3,
+                    ),
+                )
+                .meshCollider(0)!;
+        const rigidBox = (x: number, y: number, w: number, h: number) =>
+            world.createCollider(
+                ColliderDesc.cuboid(w / 2, h / 2).setTranslation(
+                    x + w / 2,
+                    y + h / 2,
+                ),
+                world.createRigidBody(RigidBodyDesc.fixed()),
+            );
+
+        const strip = stripBox(0.008, 0, 0.04, 0.028);
+        const aabb = strip.computeAabb();
+        expect(aabb.mins.x).toBeCloseTo(0.008, 5);
+        expect(aabb.mins.y).toBeCloseTo(0, 5);
+        expect(aabb.maxs.x).toBeCloseTo(0.048, 5);
+        expect(aabb.maxs.y).toBeCloseTo(0.028, 5);
+        expect(strip.containsPoint(new Vector2(0.028, 0.014))).toBe(true);
+        expect(strip.containsPoint(new Vector2(0.002, 0.014))).toBe(false);
+
+        // Enclosed 6x6 mm peg 0.1 mm above bottom edge: exit depth is 6.1 mm downward.
+        const enclosedPeg = rigidBox(0.025, 0.0219, 0.006, 0.006);
+        const enclosed = strip.contactCollider(enclosedPeg, 0.001)!;
+        expect(enclosed).not.toBeNull();
+        expect(enclosed.normal1.x).toBeCloseTo(0, 4);
+        expect(enclosed.normal1.y).toBeCloseTo(1, 4);
+        expect(enclosed.distance).toBeCloseTo(-0.0061, 4);
+        const enclosedRev = enclosedPeg.contactCollider(strip, 0.001)!;
+        expect(enclosedRev.distance).toBeCloseTo(enclosed.distance, 5);
+        expect(enclosedRev.normal1.y).toBeCloseTo(-1, 4);
+
+        // Straddling internal grid vertex at x = 0.028 on bottom edge y = 0.028 keeps face normal [0, 1].
+        const straddle = rigidBox(0.027, 0.026, 0.002, 0.004);
+        const straddleHit = strip.contactCollider(straddle, 0.001)!;
+        expect(straddleHit.normal1.x).toBeCloseTo(0, 4);
+        expect(straddleHit.normal1.y).toBeCloseTo(1, 4);
+        expect(straddleHit.distance).toBeCloseTo(-0.002, 4);
+
+        // 19.5 mm x 3 mm bottom support with 0.5 mm left overhang separates vertically (-3 mm), not horizontally.
+        const overhangShelf = rigidBox(0.0075, 0.025, 0.02, 0.0031);
+        const overhangHit = strip.contactCollider(overhangShelf, 0.001)!;
+        expect(overhangHit.normal1.x).toBeCloseTo(0, 4);
+        expect(overhangHit.normal1.y).toBeCloseTo(1, 4);
+        expect(overhangHit.distance).toBeCloseTo(-0.003, 4);
+
+        // Horizontal soft-soft overlap (3 mm x 10 mm) separates along [+1, 0] with witnesses centered in the patch.
+        const softA = stripBox(0, 0, 0.04, 0.012);
+        const softB = stripBox(0.037, 0.001, 0.04, 0.01);
+        const horiz = softA.contactCollider(softB, 0.001)!;
+        expect(horiz.normal1.x).toBeCloseTo(1, 4);
+        expect(horiz.normal1.y).toBeCloseTo(0, 4);
+        expect(horiz.distance).toBeCloseTo(-0.003, 4);
+        expect(0.5 * (horiz.point1.x + horiz.point2.x)).toBeCloseTo(0.0385, 4);
+        expect(0.5 * (horiz.point1.y + horiz.point2.y)).toBeCloseTo(0.006, 4);
+
+        // Vertical soft-soft overlap (36 mm x 3 mm) separates along [0, +1].
+        const softC = stripBox(0.002, 0.009, 0.036, 0.012);
+        const vert = softA.contactCollider(softC, 0.001)!;
+        expect(vert.normal1.x).toBeCloseTo(0, 4);
+        expect(vert.normal1.y).toBeCloseTo(1, 4);
+        expect(vert.distance).toBeCloseTo(-0.003, 4);
+    });
 });
