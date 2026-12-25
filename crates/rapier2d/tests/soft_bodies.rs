@@ -3639,3 +3639,45 @@ fn cut_halves_rest_as_cut_and_collide_when_shoved() {
         "the shoved halves stayed interlocked: {pushed_back}"
     );
 }
+
+/// Removing a rigid body detaches any soft-body particle attachments targeting it and wakes
+/// the sleeping soft body so it falls freely.
+#[test]
+fn removing_rigid_body_detaches_soft_body_particles() {
+    let mut world = PhysicsWorld::new();
+    let (support, _) = world.insert(
+        RigidBodyBuilder::fixed().translation(Vector::new(0.0, 2.0)),
+        ColliderBuilder::ball(0.05).sensor(true),
+    );
+    let grid = SoftBodyBuilder::grid(Vector::new(0.0, 1.5), Vector::splat(0.4), 3, 3)
+        .softness(SpringCoefficients::new(30.0, 1.0))
+        .linear_damping(2.0);
+    let handle = world.insert_soft_body(grid);
+    world.soft_bodies[handle].attach_particle(6, support, &world.bodies);
+    world.soft_bodies[handle].attach_particle(8, support, &world.bodies);
+    assert!(world.soft_bodies.has_attachments_to_rigid_body(support));
+
+    for _ in 0..1200 {
+        world.step();
+    }
+    assert!(world.soft_bodies[handle].is_sleeping());
+    let held_y = world.soft_bodies[handle].center_of_mass().y;
+
+    world.bodies.remove(
+        support,
+        &mut world.islands,
+        &mut world.colliders,
+        &mut world.impulse_joints,
+        &mut world.multibody_joints,
+        &mut world.soft_bodies,
+        true,
+    );
+    assert_eq!(world.soft_bodies[handle].particle_attachments().len(), 0);
+    assert!(!world.soft_bodies.has_attachments_to_rigid_body(support));
+
+    for _ in 0..30 {
+        world.step();
+    }
+    assert_finite(&world, handle);
+    assert!(world.soft_bodies[handle].center_of_mass().y < held_y - 0.1);
+}

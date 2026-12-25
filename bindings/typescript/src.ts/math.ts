@@ -72,6 +72,15 @@ export class RotationOps {
         return 0.0;
     }
 
+    public static fromBuffer(
+        buffer: Float32Array,
+        _target?: Rotation,
+    ): Rotation {
+        if (!buffer) return null;
+
+        return buffer[0];
+    }
+
     public static fromRaw(raw: RawRotation): Rotation {
         if (!raw) return null;
 

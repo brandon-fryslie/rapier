@@ -1,8 +1,15 @@
 import {
     ActiveEvents,
+    ColliderDesc,
     EventQueue,
     init,
+    JointData,
+    JointType,
+    PrismaticImpulseJoint,
+    RigidBodyDesc,
+    RopeImpulseJoint,
     SoftBodyDesc,
+    SpringImpulseJoint,
     Vector2,
     World,
 } from "../builds/2d-deterministic/pkg";
@@ -73,5 +80,98 @@ describe("2d/World", () => {
             expect(reverse[i].normal.x).toBeCloseTo(-c.normal.x);
             expect(reverse[i].normal.y).toBeCloseTo(-c.normal.y);
         });
+    });
+
+    test("spring, rope, prismatic axis, and soft-attachment ownership survive retuning, snapshot, and body removal", () => {
+        const anchor = world.createRigidBody(RigidBodyDesc.fixed());
+        const body = world.createRigidBody(
+            RigidBodyDesc.dynamic().setTranslation(0, 0.2),
+        );
+        world.createCollider(
+            ColliderDesc.cuboid(0.05, 0.05).setDensity(1),
+            body,
+        );
+        expect(
+            world.impulseJoints.hasJointsAttachedToRigidBody(body.handle),
+        ).toBe(false);
+
+        const spring = world.createImpulseJoint(
+            JointData.spring(0.1, 20, 2, new Vector2(0, 0), new Vector2(0, 0)),
+            anchor,
+            body,
+            true,
+        );
+        expect(spring).toBeInstanceOf(SpringImpulseJoint);
+        expect(spring.type()).toBe(JointType.Spring);
+        expect(
+            world.impulseJoints.hasJointsAttachedToRigidBody(body.handle),
+        ).toBe(true);
+        (spring as SpringImpulseJoint).configureMotorPosition(0.05, 40, 4);
+
+        const rope = world.createImpulseJoint(
+            JointData.rope(0.3, new Vector2(0, 0), new Vector2(0, 0)),
+            anchor,
+            body,
+            true,
+        );
+        expect(rope).toBeInstanceOf(RopeImpulseJoint);
+        expect(rope.type()).toBe(JointType.Rope);
+        (rope as RopeImpulseJoint).setLimits(0, 0.15);
+        expect((rope as RopeImpulseJoint).limitsMax()).toBeCloseTo(0.15);
+
+        const railBody = world.createRigidBody(
+            RigidBodyDesc.dynamic().setTranslation(0.1, 0.1),
+        );
+        world.createCollider(
+            ColliderDesc.cuboid(0.05, 0.05).setDensity(1),
+            railBody,
+        );
+        const rail = world.createImpulseJoint(
+            JointData.prismatic(
+                new Vector2(0, 0),
+                new Vector2(0, 0),
+                new Vector2(1, 0),
+            ),
+            anchor,
+            railBody,
+            true,
+        ) as PrismaticImpulseJoint;
+        expect(rail.localAxis1().x).toBeCloseTo(1);
+        rail.setLocalAxis1(new Vector2(0, 1));
+        rail.setLocalAxis2(new Vector2(0, 1));
+        expect(rail.localAxis1().x).toBeCloseTo(0);
+        expect(rail.localAxis1().y).toBeCloseTo(1);
+        expect(rail.frameX1()).toBeCloseTo(Math.PI / 2);
+
+        const restored = World.restoreSnapshot(world.takeSnapshot());
+        try {
+            expect(restored.getImpulseJoint(spring.handle)).toBeInstanceOf(
+                SpringImpulseJoint,
+            );
+            expect(restored.getImpulseJoint(rope.handle)).toBeInstanceOf(
+                RopeImpulseJoint,
+            );
+        } finally {
+            restored.free();
+        }
+
+        const soft = world.createSoftBody(
+            SoftBodyDesc.grid(new Vector2(0, 0.5), new Vector2(0.1, 0.1), 2, 2),
+        );
+        expect(world.softBodies.hasAttachmentsToRigidBody(anchor.handle)).toBe(
+            false,
+        );
+        soft.attachParticle(0, anchor);
+        expect(world.softBodies.hasAttachmentsToRigidBody(anchor.handle)).toBe(
+            true,
+        );
+        world.removeRigidBody(anchor);
+        expect(soft.numAttachments()).toBe(0);
+        expect(world.softBodies.hasAttachmentsToRigidBody(anchor.handle)).toBe(
+            false,
+        );
+        expect(
+            world.impulseJoints.hasJointsAttachedToRigidBody(body.handle),
+        ).toBe(false);
     });
 });

@@ -89,4 +89,12 @@ impl RawImpulseJointSet {
             let _ = f.call1(&this, &JsValue::from(utils::flat_handle(handle.0)));
         }
     }
+
+    /// Returns `true` if at least one impulse joint is attached to `body`.
+    pub fn hasJointsAttachedToRigidBody(&self, body: FlatHandle) -> bool {
+        self.0
+            .attached_joints(utils::body_handle(body))
+            .next()
+            .is_some()
+    }
 }

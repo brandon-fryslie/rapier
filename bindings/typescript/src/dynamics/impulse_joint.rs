@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::*;
 impl RawImpulseJointSet {
     /// The type of this joint.
     pub fn jointType(&self, handle: FlatHandle) -> RawJointType {
-        self.map(handle, |j| j.data.locked_axes.into())
+        self.map(handle, |j| (&j.data).into())
     }
 
     /// The unique integer identifier of the first rigid-body this joint it attached to.
@@ -20,6 +20,14 @@ impl RawImpulseJointSet {
     /// The unique integer identifier of the second rigid-body this joint is attached to.
     pub fn jointBodyHandle2(&self, handle: FlatHandle) -> FlatHandle {
         self.map(handle, |j| utils::flat_handle(j.body2().0))
+    }
+
+    /// The angular part of the joint’s local frame relative to the first rigid-body it is attached to.
+    #[cfg(feature = "dim2")]
+    pub fn jointFrameX1(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |j| {
+            scratch_buffer.set_index(0, j.data.local_frame1.rotation.angle());
+        });
     }
 
     /// The angular part of the joint’s local frame relative to the first rigid-body it is attached to.
@@ -35,6 +43,14 @@ impl RawImpulseJointSet {
     }
 
     /// The angular part of the joint’s local frame relative to the second rigid-body it is attached to.
+    #[cfg(feature = "dim2")]
+    pub fn jointFrameX2(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |j| {
+            scratch_buffer.set_index(0, j.data.local_frame2.rotation.angle());
+        });
+    }
+
+    /// The angular part of the joint’s local frame relative to the second rigid-body it is attached to.
     #[cfg(feature = "dim3")]
     pub fn jointFrameX2(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
         self.map(handle, |j| {
@@ -44,6 +60,44 @@ impl RawImpulseJointSet {
             scratch_buffer.set_index(2, u.z);
             scratch_buffer.set_index(3, u.w);
         });
+    }
+
+    /// The principal local axis of this joint relative to the first rigid-body.
+    pub fn jointLocalAxis1(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |j| {
+            let axis = j.data.local_frame1.rotation * rapier::math::Vector::X;
+            for (i, v) in axis.to_array().iter().enumerate() {
+                scratch_buffer.set_index(i as u32, *v);
+            }
+        });
+    }
+
+    /// The principal local axis of this joint relative to the second rigid-body.
+    pub fn jointLocalAxis2(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |j| {
+            let axis = j.data.local_frame2.rotation * rapier::math::Vector::X;
+            for (i, v) in axis.to_array().iter().enumerate() {
+                scratch_buffer.set_index(i as u32, *v);
+            }
+        });
+    }
+
+    /// Sets the principal local axis of this joint relative to the first rigid-body.
+    pub fn jointSetLocalAxis1(&mut self, handle: FlatHandle, axis: &RawVector) {
+        if let Some(axis) = axis.0.try_normalize() {
+            self.map_mut(handle, |j| {
+                j.data.set_local_axis1(axis);
+            });
+        }
+    }
+
+    /// Sets the principal local axis of this joint relative to the second rigid-body.
+    pub fn jointSetLocalAxis2(&mut self, handle: FlatHandle, axis: &RawVector) {
+        if let Some(axis) = axis.0.try_normalize() {
+            self.map_mut(handle, |j| {
+                j.data.set_local_axis2(axis);
+            });
+        }
     }
 
     /// The position of the first anchor of this joint.

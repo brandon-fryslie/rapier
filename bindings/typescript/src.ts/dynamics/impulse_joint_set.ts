@@ -111,6 +111,15 @@ export class ImpulseJointSet {
     }
 
     /**
+     * Does this set contain any impulse joint attached to `handle`?
+     */
+    public hasJointsAttachedToRigidBody(handle: RigidBodyHandle): boolean {
+        return (
+            this.map.len() > 0 && this.raw.hasJointsAttachedToRigidBody(handle)
+        );
+    }
+
+    /**
      * Internal function, do not call directly.
      * @param handle
      */

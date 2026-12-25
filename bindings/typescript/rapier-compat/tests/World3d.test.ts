@@ -1,6 +1,12 @@
 import {
+    ColliderDesc,
     init,
+    JointData,
+    JointType,
+    RigidBodyDesc,
+    RopeImpulseJoint,
     SoftBodyDesc,
+    SpringImpulseJoint,
     Vector3,
     World,
 } from "../builds/3d-deterministic/pkg";
@@ -53,5 +59,60 @@ describe("3d/World", () => {
         world.softContactImpulses(b, a);
         expect(hit.impulse).toBe(impulse);
         expect(hit.normal.z).toBeGreaterThan(0);
+    });
+
+    test("3d spring, rope, local axis, and soft-attachment cleanup", () => {
+        const anchor = world.createRigidBody(RigidBodyDesc.fixed());
+        const body = world.createRigidBody(
+            RigidBodyDesc.dynamic().setTranslation(0, -0.2, 0),
+        );
+        world.createCollider(
+            ColliderDesc.cuboid(0.05, 0.05, 0.05).setDensity(1),
+            body,
+        );
+        const spring = world.createImpulseJoint(
+            JointData.spring(
+                0.1,
+                20,
+                2,
+                new Vector3(0, 0, 0),
+                new Vector3(0, 0, 0),
+            ),
+            anchor,
+            body,
+            true,
+        );
+        expect(spring).toBeInstanceOf(SpringImpulseJoint);
+        expect(spring.type()).toBe(JointType.Spring);
+        (spring as SpringImpulseJoint).configureMotorPosition(0.05, 40, 4);
+
+        const rope = world.createImpulseJoint(
+            JointData.rope(0.3, new Vector3(0, 0, 0), new Vector3(0, 0, 0)),
+            anchor,
+            body,
+            true,
+        );
+        expect(rope).toBeInstanceOf(RopeImpulseJoint);
+        expect(rope.type()).toBe(JointType.Rope);
+        (rope as RopeImpulseJoint).setLimits(0, 0.15);
+
+        spring.setLocalAxis1(new Vector3(0, 1, 0));
+        expect(spring.localAxis1().y).toBeCloseTo(1);
+
+        const soft = world.createSoftBody(
+            SoftBodyDesc.cuboid(
+                new Vector3(0, 0.5, 0),
+                new Vector3(0.1, 0.1, 0.1),
+                2,
+                2,
+                2,
+            ),
+        );
+        soft.attachParticle(0, anchor);
+        expect(world.softBodies.hasAttachmentsToRigidBody(anchor.handle)).toBe(
+            true,
+        );
+        world.removeRigidBody(anchor);
+        expect(soft.numAttachments()).toBe(0);
     });
 });
