@@ -1,6 +1,6 @@
+use crate::geometry::shape::SharedShapeUtility;
 #[cfg(feature = "dim3")]
 use crate::geometry::shape::normalized_convex_polyhedron_mesh;
-use crate::geometry::shape::SharedShapeUtility;
 use crate::geometry::{
     RawColliderSet, RawColliderShapeCastHit, RawPointProjection, RawRayIntersection, RawShape,
     RawShapeCastHit, RawShapeContact, RawShapeType,
@@ -1257,6 +1257,30 @@ impl RawColliderSet {
         })
     }
 
+    #[cfg(feature = "dim2")]
+    pub fn coComputeAabb(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |co| {
+            let aabb = co.compute_aabb();
+            scratch_buffer.set_index(0, aabb.mins.x);
+            scratch_buffer.set_index(1, aabb.mins.y);
+            scratch_buffer.set_index(2, aabb.maxs.x);
+            scratch_buffer.set_index(3, aabb.maxs.y);
+        });
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn coComputeAabb(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |co| {
+            let aabb = co.compute_aabb();
+            scratch_buffer.set_index(0, aabb.mins.x);
+            scratch_buffer.set_index(1, aabb.mins.y);
+            scratch_buffer.set_index(2, aabb.mins.z);
+            scratch_buffer.set_index(3, aabb.maxs.x);
+            scratch_buffer.set_index(4, aabb.maxs.y);
+            scratch_buffer.set_index(5, aabb.maxs.z);
+        });
+    }
+
     pub fn coContactCollider(
         &self,
         handle: FlatHandle,
@@ -1269,16 +1293,8 @@ impl RawColliderSet {
             .expect("Invalid Collider reference. It may have been removed from the physics World.");
 
         self.map(handle, |co| {
-            query::contact(
-                co.position(),
-                co.shape(),
-                &co2.position(),
-                co2.shape(),
-                prediction,
-            )
-            .ok()
-            .flatten()
-            .map(|contact| RawShapeContact { contact })
+            co.shared_shape()
+                .contactShape(co.position(), co2.shape(), co2.position(), prediction)
         })
     }
 
