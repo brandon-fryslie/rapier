@@ -33,4 +33,4 @@ for (const { normal, impulse, tangentImpulse } of world.softContactImpulses(a, b
 
 Pass the two soft surface colliders as `a` and `b`. Normals point from the first collider to the second. The result is an owned snapshot and requires no event subscription. The solver exposes impulses without contact positions or patch areas. Use `world.contactPair` for contact manifolds involving a rigid surface.
 
-Built from [8af797f](https://github.com/brandon-fryslie/rapier/tree/8af797f87451c94c7a9b10cdfb21a0d7fa7f661b). The upstream distribution is [@dimforge/rapier2d-compat](https://www.npmjs.com/package/@dimforge/rapier2d-compat).
+Built from [f6b708e](https://github.com/brandon-fryslie/rapier/tree/f6b708ee1949537b5c0d705c47acd663001fddab). The upstream distribution is [@dimforge/rapier2d-compat](https://www.npmjs.com/package/@dimforge/rapier2d-compat).
