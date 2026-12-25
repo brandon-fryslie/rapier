@@ -37,8 +37,8 @@ export enum JointType {
     Spring,
     // #if DIM3
     Spherical,
-    Generic,
     // #endif
+    Generic,
 }
 
 export enum MotorModel {
@@ -126,9 +126,9 @@ export class ImpulseJoint {
             // #if DIM3
             case RawJointType.Spherical:
                 return new SphericalImpulseJoint(rawSet, bodySet, handle);
+            // #endif
             case RawJointType.Generic:
                 return new GenericImpulseJoint(rawSet, bodySet, handle);
-            // #endif
             default:
                 return new ImpulseJoint(rawSet, bodySet, handle);
         }
@@ -168,11 +168,10 @@ export class ImpulseJoint {
         return this.rawSet.jointType(this.handle) as number as JointType;
     }
 
-    // #if DIM3
     /**
-     * The rotation quaternion that aligns this joint's first local axis to the `x` axis.
+     * The rotation that aligns this joint's first local axis to the `x` axis.
      *
-     * @param {Rotation?} target - The object to be populated. If provided,
+     * @param {Rotation?} target - The object to be populated in 3D. If provided,
      * the function returns this object instead of creating a new one.
      */
     public frameX1(target?: Rotation): Rotation {
@@ -180,13 +179,10 @@ export class ImpulseJoint {
         return RotationOps.fromBuffer(scratchBuffer, target);
     }
 
-    // #endif
-
-    // #if DIM3
     /**
-     * The rotation matrix that aligns this joint's second local axis to the `x` axis.
+     * The rotation that aligns this joint's second local axis to the `x` axis.
      *
-     * @param {Rotation?} target - The object to be populated. If provided,
+     * @param {Rotation?} target - The object to be populated in 3D. If provided,
      * the function returns this object instead of creating a new one.
      */
     public frameX2(target?: Rotation): Rotation {
@@ -194,7 +190,21 @@ export class ImpulseJoint {
         return RotationOps.fromBuffer(scratchBuffer, target);
     }
 
-    // #endif
+    /**
+     * The principal (`x`) axis of this joint in the local frame of the first rigid-body.
+     */
+    public localAxis1(target?: Vector): Vector {
+        this.rawSet.jointLocalAxis1(this.handle, scratchBuffer);
+        return VectorOps.fromBuffer(scratchBuffer, target);
+    }
+
+    /**
+     * The principal (`x`) axis of this joint in the local frame of the second rigid-body.
+     */
+    public localAxis2(target?: Vector): Vector {
+        this.rawSet.jointLocalAxis2(this.handle, scratchBuffer);
+        return VectorOps.fromBuffer(scratchBuffer, target);
+    }
 
     /**
      * The position of the first anchor of this joint.
@@ -248,9 +258,8 @@ export class ImpulseJoint {
         rawPoint.free();
     }
 
-    // #if DIM3
     /**
-     * Sets the rotation quaternion that aligns this joint's first local axis to the `x` axis.
+     * Sets the rotation that aligns this joint's first local axis to the `x` axis.
      */
     public setFrameX1(rot: Rotation) {
         const rawRot = RotationOps.intoRaw(rot);
@@ -259,12 +268,30 @@ export class ImpulseJoint {
     }
 
     /**
-     * Sets the rotation quaternion that aligns this joint's second local axis to the `x` axis.
+     * Sets the rotation that aligns this joint's second local axis to the `x` axis.
      */
     public setFrameX2(rot: Rotation) {
         const rawRot = RotationOps.intoRaw(rot);
         this.rawSet.jointSetFrameX2(this.handle, rawRot);
         rawRot.free();
+    }
+
+    /**
+     * Sets the principal (`x`) axis of this joint in the local frame of the first rigid-body.
+     */
+    public setLocalAxis1(axis: Vector) {
+        const rawAxis = VectorOps.intoRaw(axis);
+        this.rawSet.jointSetLocalAxis1(this.handle, rawAxis);
+        rawAxis.free();
+    }
+
+    /**
+     * Sets the principal (`x`) axis of this joint in the local frame of the second rigid-body.
+     */
+    public setLocalAxis2(axis: Vector) {
+        const rawAxis = VectorOps.intoRaw(axis);
+        this.rawSet.jointSetLocalAxis2(this.handle, rawAxis);
+        rawAxis.free();
     }
 
     /**
@@ -288,7 +315,6 @@ export class ImpulseJoint {
         rawAnchor.free();
         rawRot.free();
     }
-    // #endif
 
     /**
      * Controls whether contacts are computed between colliders attached
@@ -402,9 +428,17 @@ export class UnitImpulseJoint extends ImpulseJoint {
 
 export class FixedImpulseJoint extends ImpulseJoint {}
 
-export class RopeImpulseJoint extends ImpulseJoint {}
+export class RopeImpulseJoint extends UnitImpulseJoint {
+    public rawAxis(): RawJointAxis {
+        return RawJointAxis.LinX;
+    }
+}
 
-export class SpringImpulseJoint extends ImpulseJoint {}
+export class SpringImpulseJoint extends UnitImpulseJoint {
+    public rawAxis(): RawJointAxis {
+        return RawJointAxis.LinX;
+    }
+}
 
 export class PrismaticImpulseJoint extends UnitImpulseJoint {
     public rawAxis(): RawJointAxis {
@@ -418,9 +452,9 @@ export class RevoluteImpulseJoint extends UnitImpulseJoint {
     }
 }
 
-// #if DIM3
 export class GenericImpulseJoint extends ImpulseJoint {}
 
+// #if DIM3
 export class SphericalImpulseJoint extends ImpulseJoint {
     /**
      * Sets the motor model of one of this joint's angular axes.

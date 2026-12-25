@@ -7,6 +7,7 @@ import {
     SoftBodyHandle,
     SoftBodyTearEvent,
 } from "./soft_body";
+import {RigidBodyHandle} from "./rigid_body";
 import {RigidBodySet} from "./rigid_body_set";
 import {ColliderSet} from "../geometry";
 import {ImpulseJointSet} from "./impulse_joint_set";
@@ -300,6 +301,13 @@ export class SoftBodySet {
      */
     public contains(handle: SoftBodyHandle): boolean {
         return this.get(handle) != null;
+    }
+
+    /**
+     * Does any soft body in this set have a particle attached to `handle`?
+     */
+    public hasAttachmentsToRigidBody(handle: RigidBodyHandle): boolean {
+        return this.map.len() > 0 && this.raw.hasAttachmentsToRigidBody(handle);
     }
 
     /**

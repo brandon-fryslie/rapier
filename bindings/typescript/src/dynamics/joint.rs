@@ -87,6 +87,20 @@ impl From<JointAxesMask> for RawJointType {
     }
 }
 
+impl From<&GenericJoint> for RawJointType {
+    fn from(joint: &GenericJoint) -> RawJointType {
+        if joint.locked_axes.is_empty() && joint.coupled_axes == JointAxesMask::LIN_AXES {
+            if joint.motor_axes.contains(JointAxesMask::LIN_X) {
+                return RawJointType::Spring;
+            }
+            if joint.limit_axes.contains(JointAxesMask::LIN_X) {
+                return RawJointType::Rope;
+            }
+        }
+        joint.locked_axes.into()
+    }
+}
+
 #[wasm_bindgen]
 pub enum RawMotorModel {
     AccelerationBased,
