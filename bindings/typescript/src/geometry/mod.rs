@@ -1,6 +1,7 @@
 //! Structures related to geometry: colliders, shapes, etc.
 
 pub use self::broad_phase::*;
+pub use self::bvh::*;
 pub use self::collider_set::*;
 pub use self::contact::*;
 pub use self::feature::*;
@@ -11,6 +12,7 @@ pub use self::shape::*;
 pub use self::toi::*;
 
 mod broad_phase;
+mod bvh;
 mod collider;
 mod collider_set;
 mod contact;

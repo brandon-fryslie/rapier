@@ -34,6 +34,36 @@ describe("3d/World", () => {
         expect(world.colliders.len()).toBe(0);
     });
 
+    test("particle bounds include a displaced interior particle before stepping", () => {
+        const body = world.createSoftBody(
+            SoftBodyDesc.cuboid(
+                new Vector3(0, 0, 0),
+                new Vector3(1, 1, 1),
+                3,
+                3,
+                3,
+            ),
+        );
+        const initial = body.computeParticleAabb();
+        expect(body.particlePosition(13)).toEqual(new Vector3(0, 0, 0));
+        body.setParticlePosition(13, new Vector3(3, -2, 4));
+        expect(body.computeParticleAabb()).toEqual({
+            mins: new Vector3(-1, -2, -1),
+            maxs: new Vector3(3, 1, 4),
+        });
+        expect(initial).toEqual({
+            mins: new Vector3(-1, -1, -1),
+            maxs: new Vector3(1, 1, 1),
+        });
+    });
+
+    test("particle bounds reject an empty soft body", () => {
+        const empty = world.createSoftBody(new SoftBodyDesc());
+        expect(() => empty.computeParticleAabb()).toThrow(
+            /at least one particle/,
+        );
+    });
+
     test("soft contact snapshots work without force events", () => {
         const block = (z: number) =>
             world.createSoftBody(

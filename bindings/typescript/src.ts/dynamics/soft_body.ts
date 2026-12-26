@@ -659,6 +659,28 @@ export class SoftBody {
     }
 
     /**
+     * Computes the world-space axis-aligned bounds of the current particle
+     * positions, including interior particles and excluding collision skin.
+     * Throws if this body has no particles.
+     */
+    public computeParticleAabb(): {mins: Vector; maxs: Vector} {
+        this.rawSet.sbComputeParticleAabb(this.handle, scratchBuffer);
+        return {
+            mins: VectorOps.fromBuffer(scratchBuffer),
+            // #if DIM2
+            maxs: VectorOps.new(scratchBuffer[2], scratchBuffer[3]),
+            // #endif
+            // #if DIM3
+            maxs: VectorOps.new(
+                scratchBuffer[3],
+                scratchBuffer[4],
+                scratchBuffer[5],
+            ),
+            // #endif
+        };
+    }
+
+    /**
      * The velocity of the `i`-th particle.
      */
     public particleVelocity(i: number, target?: Vector): Vector {

@@ -1,4 +1,5 @@
 export * from "./broad_phase";
+export * from "./bvh";
 export * from "./narrow_phase";
 export * from "./shape";
 export * from "./collider";

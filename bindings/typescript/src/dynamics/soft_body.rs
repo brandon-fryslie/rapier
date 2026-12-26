@@ -9,6 +9,7 @@ use rapier::dynamics::{
     SoftBodyTearEvent, SoftEdgePlasticFlow, SoftPatchConstraints, SoftRecoverySettings,
     SpringCoefficients,
 };
+use rapier::geometry::Aabb;
 use rapier::math::{Pose, Vector, DIM};
 use rapier::prelude::ColliderBuilder;
 use wasm_bindgen::prelude::*;
@@ -1318,6 +1319,28 @@ impl RawSoftBodySet {
     pub fn sbParticlePositions(&self, handle: FlatHandle) -> Vec<f32> {
         self.map(handle, |sb| {
             sb.particle_positions().flat_map(|p| p.to_array()).collect()
+        })
+    }
+
+    pub fn sbComputeParticleAabb(
+        &self,
+        handle: FlatHandle,
+        scratch_buffer: &js_sys::Float32Array,
+    ) -> Result<(), JsError> {
+        self.map(handle, |sb| {
+            // [LAW:effects-at-boundaries] A soft body may be empty, but
+            // Parry requires at least one point to construct its bounds.
+            if sb.num_particles() == 0 {
+                return Err(JsError::new(
+                    "Particle bounds require at least one particle",
+                ));
+            }
+            let bounds = Aabb::from_points(sb.particle_positions());
+            write_vector(scratch_buffer, bounds.mins);
+            for (i, x) in bounds.maxs.to_array().iter().enumerate() {
+                scratch_buffer.set_index((DIM + i) as u32, *x);
+            }
+            Ok(())
         })
     }
 
