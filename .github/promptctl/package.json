@@ -1,11 +1,11 @@
 {
   "name": "@promptctl/rapier2d-compat",
   "contributors": [
-    "S\u00e9bastien Crozet <developer@crozet.re>"
+    "Sébastien Crozet <developer@crozet.re>"
   ],
-  "description": "Promptctl's temporary fork of Rapier 2D with soft contact impulses, force events, joint ownership, and nonlinear shape-cast bindings. Includes WebAssembly.",
-  "version": "0.21.0-promptctl.7",
-  "gitHead": "1b287e20d6a490c2a601b9e0806f84e91bcea13f",
+  "description": "Rapier 2D with JavaScript access to native soft contact impulses, joint parameters, nonlinear casts and collider bounds. Includes WebAssembly.",
+  "version": "0.21.0-promptctl.8",
+  "gitHead": "4b6fed057af843f1738f3c3385657ed8ba9787d5",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -16,7 +16,7 @@
     "dist"
   ],
   "module": "dist/rapier.mjs",
-  "homepage": "https://github.com/brandon-fryslie/rapier/tree/1b287e20d6a490c2a601b9e0806f84e91bcea13f/bindings/typescript",
+  "homepage": "https://github.com/brandon-fryslie/rapier/tree/4b6fed057af843f1738f3c3385657ed8ba9787d5/bindings/typescript",
   "types": "dist/rapier.d.ts",
   "sideEffects": false,
   "keywords": [
