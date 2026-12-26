@@ -466,9 +466,9 @@ export class BroadPhase {
     /**
      * Casts a shape undergoing linear and angular rigid motion and retrieves the first collider it hits.
      *
-     * In the returned hit, `witness1` and `normal1` lie on the hit collider and are expressed in
-     * world-space, while `witness2` and `normal2` lie on the cast shape and are expressed in its
-     * local-space (relative to `shapePos` and `shapeRot`).
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castShapeNonlinear(
         narrowPhase: NarrowPhase,
@@ -543,9 +543,9 @@ export class BroadPhase {
     /**
      * Casts a shape undergoing linear and angular rigid motion and retrieves the first collider it hits.
      *
-     * In the returned hit, `witness1` and `normal1` lie on the hit collider and are expressed in
-     * world-space, while `witness2` and `normal2` lie on the cast shape and are expressed in its
-     * local-space (relative to `shapePos` and `shapeRot`).
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castShapeNonlinear(
         narrowPhase: NarrowPhase,

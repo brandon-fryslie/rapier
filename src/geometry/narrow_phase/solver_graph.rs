@@ -39,7 +39,7 @@ impl NarrowPhase {
             let force_pos = &mut self.force_event_pos;
             for edge in self.contact_graph.graph.edges(gid.contact_graph_index) {
                 if let Some(hint) = hints.get_mut(edge.id().index()) {
-                    *hint = 0;
+                    *hint &= PAIR_HINT_DYN_BIT;
                 }
                 // Count-cleared pairs leave the solver selection, so they
                 // leave the force-event list too (no full contact update will
@@ -368,7 +368,18 @@ impl NarrowPhase {
         debug_assert_eq!(self.force_event_pos.len(), edges.len());
         let mut expected: Vec<u32> = Vec::new();
         for (edge, hint) in self.pair_solver_hints.iter().enumerate() {
-            if Self::wants_force_events(*hint, &edges[edge].weight, colliders) {
+            let selectable = hint & PAIR_HINT_DYN_BIT != 0 && hint & PAIR_HINT_COUNT_MASK != 0;
+            if !selectable {
+                continue;
+            }
+            let pair = &edges[edge].weight;
+            let threshold = |h: ColliderHandle| {
+                colliders
+                    .get(h)
+                    .map(|co| co.effective_contact_force_event_threshold())
+                    .unwrap_or(Real::MAX)
+            };
+            if threshold(pair.collider1).min(threshold(pair.collider2)) < Real::MAX {
                 expected.push(edge as u32);
             }
         }
@@ -398,24 +409,6 @@ impl NarrowPhase {
         }
     }
 
-    fn wants_force_events(hint: u16, pair: &ContactPair, colliders: &ColliderSet) -> bool {
-        if hint & PAIR_HINT_DYN_BIT == 0 {
-            return false;
-        }
-        let (Some(a), Some(b)) = (colliders.get(pair.collider1), colliders.get(pair.collider2))
-        else {
-            return false;
-        };
-        // The soft solver writes impulses back before event emission, but its pairs
-        // never contribute to the rigid solver's qualified manifold count.
-        (hint & PAIR_HINT_COUNT_MASK != 0
-            || a.is_deformable_collider()
-            || b.is_deformable_collider())
-            && a.effective_contact_force_event_threshold()
-                .min(b.effective_contact_force_event_threshold())
-                < Real::MAX
-    }
-
     /// Reconciles one pair's membership in the persistent force-event pair list:
     /// a member is solver-selectable (hint gate) and has at least one collider
     /// with contact-force events enabled. O(1) via the per-edge back-reference.
@@ -433,7 +426,17 @@ impl NarrowPhase {
         let Some(edge_ref) = edges.get(edge as usize) else {
             return;
         };
-        let want = Self::wants_force_events(hint, &edge_ref.weight, colliders);
+        let selectable = hint & PAIR_HINT_DYN_BIT != 0 && hint & PAIR_HINT_COUNT_MASK != 0;
+        let want = selectable && {
+            let pair = &edge_ref.weight;
+            let threshold = |h: ColliderHandle| {
+                colliders
+                    .get(h)
+                    .map(|co| co.effective_contact_force_event_threshold())
+                    .unwrap_or(Real::MAX)
+            };
+            threshold(pair.collider1).min(threshold(pair.collider2)) < Real::MAX
+        };
         let cur = pos[edge as usize];
         if want && cur == u32::MAX {
             pos[edge as usize] = list.len() as u32;

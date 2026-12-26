@@ -20,10 +20,6 @@ extern "C" {
 
 impl PhysicsHooks for RawPhysicsHooks {
     fn filter_contact_pair(&self, ctxt: &PairFilterContext) -> Option<SolverFlags> {
-        if !self.filter_contact_pair.is_function() {
-            return Some(SolverFlags::default());
-        }
-
         let rb1 = ctxt
             .rigid_body1
             .map(|rb| JsValue::from(utils::flat_handle(rb.0)))
@@ -49,10 +45,6 @@ impl PhysicsHooks for RawPhysicsHooks {
     }
 
     fn filter_intersection_pair(&self, ctxt: &PairFilterContext) -> bool {
-        if !self.filter_intersection_pair.is_function() {
-            return true;
-        }
-
         let rb1 = ctxt
             .rigid_body1
             .map(|rb| JsValue::from(utils::flat_handle(rb.0)))

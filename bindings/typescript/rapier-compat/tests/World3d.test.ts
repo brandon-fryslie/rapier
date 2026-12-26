@@ -63,7 +63,7 @@ describe("3d/World", () => {
         expect(hit.normal.z).toBeGreaterThan(0);
     });
 
-    test("3d spring, rope, local axis, and soft-attachment cleanup", () => {
+    test("3d spring, rope and local axis", () => {
         const anchor = world.createRigidBody(RigidBodyDesc.fixed());
         const body = world.createRigidBody(
             RigidBodyDesc.dynamic().setTranslation(0, -0.2, 0),
@@ -100,22 +100,6 @@ describe("3d/World", () => {
 
         spring.setLocalAxis1(new Vector3(0, 1, 0));
         expect(spring.localAxis1().y).toBeCloseTo(1);
-
-        const soft = world.createSoftBody(
-            SoftBodyDesc.cuboid(
-                new Vector3(0, 0.5, 0),
-                new Vector3(0.1, 0.1, 0.1),
-                2,
-                2,
-                2,
-            ),
-        );
-        soft.attachParticle(0, anchor);
-        expect(world.softBodies.hasAttachmentsToRigidBody(anchor.handle)).toBe(
-            true,
-        );
-        world.removeRigidBody(anchor);
-        expect(soft.numAttachments()).toBe(0);
     });
 
     test("nonlinear shape and collider casts detect 3D pure rotation", () => {

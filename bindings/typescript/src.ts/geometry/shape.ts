@@ -529,9 +529,9 @@ export abstract class Shape {
     /**
      * Computes the time of impact between two shapes undergoing linear and angular rigid motion.
      *
-     * In the returned hit, `witness1` and `normal1` lie on this shape and are expressed in its
-     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its
-     * local-space.
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castShapeNonlinear(
         shape1Pos: Vector,
@@ -605,9 +605,9 @@ export abstract class Shape {
     /**
      * Computes the time of impact between two shapes undergoing linear and angular rigid motion.
      *
-     * In the returned hit, `witness1` and `normal1` lie on this shape and are expressed in its
-     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its
-     * local-space.
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castShapeNonlinear(
         shape1Pos: Vector,

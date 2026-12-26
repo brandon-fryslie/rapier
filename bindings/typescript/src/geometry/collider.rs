@@ -1,6 +1,6 @@
-use crate::geometry::shape::SharedShapeUtility;
 #[cfg(feature = "dim3")]
 use crate::geometry::shape::normalized_convex_polyhedron_mesh;
+use crate::geometry::shape::SharedShapeUtility;
 use crate::geometry::{
     RawColliderSet, RawColliderShapeCastHit, RawPointProjection, RawRayIntersection, RawShape,
     RawShapeCastHit, RawShapeContact, RawShapeType,
@@ -1148,7 +1148,7 @@ impl RawColliderSet {
                 Vector::new(c2LinvelX, c2LinvelY),
                 c2Angvel,
             );
-            crate::geometry::shape::cast_shapes_nonlinear_with_contact(
+            query::cast_shapes_nonlinear(
                 &motion1,
                 co.shape(),
                 &motion2,
@@ -1157,6 +1157,8 @@ impl RawColliderSet {
                 max_toi,
                 stop_at_penetration,
             )
+            .ok()
+            .flatten()
             .map(|hit| RawColliderShapeCastHit {
                 handle: handle2,
                 hit,
@@ -1210,7 +1212,7 @@ impl RawColliderSet {
                 Vector::new(c2LinvelX, c2LinvelY, c2LinvelZ),
                 Vector::new(c2AngvelX, c2AngvelY, c2AngvelZ),
             );
-            crate::geometry::shape::cast_shapes_nonlinear_with_contact(
+            query::cast_shapes_nonlinear(
                 &motion1,
                 co.shape(),
                 &motion2,
@@ -1219,6 +1221,8 @@ impl RawColliderSet {
                 max_toi,
                 stop_at_penetration,
             )
+            .ok()
+            .flatten()
             .map(|hit| RawColliderShapeCastHit {
                 handle: handle2,
                 hit,
@@ -1293,8 +1297,16 @@ impl RawColliderSet {
             .expect("Invalid Collider reference. It may have been removed from the physics World.");
 
         self.map(handle, |co| {
-            co.shared_shape()
-                .contactShape(co.position(), co2.shape(), co2.position(), prediction)
+            query::contact(
+                co.position(),
+                co.shape(),
+                &co2.position(),
+                co2.shape(),
+                prediction,
+            )
+            .ok()
+            .flatten()
+            .map(|contact| RawShapeContact { contact })
         })
     }
 

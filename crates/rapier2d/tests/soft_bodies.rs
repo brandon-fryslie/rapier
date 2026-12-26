@@ -4,68 +4,6 @@
 
 use rapier2d::prelude::*;
 
-/// A soft surface transfers an impulse through the soft solver, even when the pair
-/// has no manifolds for the rigid solver.
-#[test]
-fn soft_surface_contact_force_events() {
-    use std::sync::mpsc::channel;
-
-    struct Filter(bool);
-    impl PhysicsHooks for Filter {
-        fn filter_contact_pair(&self, _: &PairFilterContext) -> Option<SolverFlags> {
-            self.0.then(SolverFlags::default)
-        }
-    }
-
-    for both_soft in [true, false] {
-        let mut world = PhysicsWorld::new();
-        world.gravity = Vector::ZERO;
-        let (tx, forces) = channel();
-        let events = ChannelEventCollector::new(channel().0, tx, channel().0);
-        let block = |x| SoftBodyBuilder::grid(Vector::new(x, 0.0), Vector::splat(0.5), 5, 5);
-        let moving = world.insert_soft_body(block(-0.6));
-        let body = &mut world.soft_bodies[moving];
-        for i in 0..body.num_particles() {
-            body.set_particle_velocity(i, Vector::new(2.0, 0.0));
-        }
-        let a = body.collision_mesh().unwrap().collider();
-        world.colliders[a].set_active_events(ActiveEvents::CONTACT_FORCE_EVENTS);
-        world.colliders[a].set_active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS);
-        let b = if both_soft {
-            let other = world.insert_soft_body(block(0.6));
-            world.soft_bodies[other]
-                .collision_mesh()
-                .unwrap()
-                .collider()
-        } else {
-            world
-                .insert(
-                    RigidBodyBuilder::fixed().translation(Vector::new(0.6, 0.0)),
-                    ColliderBuilder::cuboid(0.5, 0.5),
-                )
-                .1
-        };
-
-        // Filter out the first encounter, then allow the same pair through.
-        let mut impacted = false;
-        for step in 0..20 {
-            world.step_with_events(&Filter(step >= 8), &events);
-            let impulse = world
-                .narrow_phase
-                .contact_pair(a, b)
-                .map_or(0.0, |pair| pair.total_impulse_magnitude());
-            let expected = impulse * world.integration_parameters.inv_dt();
-            assert_eq!(
-                forces.try_recv().ok().map(|f| f.total_force_magnitude),
-                (expected > 0.0).then_some(expected),
-                "both_soft={both_soft}, step={step}"
-            );
-            impacted |= impulse > 0.0;
-        }
-        assert!(impacted);
-    }
-}
-
 fn world_with_ground() -> PhysicsWorld {
     let mut world = PhysicsWorld::new();
     world.insert(
@@ -3638,46 +3576,4 @@ fn cut_halves_rest_as_cut_and_collide_when_shoved() {
         pushed_back > -0.05,
         "the shoved halves stayed interlocked: {pushed_back}"
     );
-}
-
-/// Removing a rigid body detaches any soft-body particle attachments targeting it and wakes
-/// the sleeping soft body so it falls freely.
-#[test]
-fn removing_rigid_body_detaches_soft_body_particles() {
-    let mut world = PhysicsWorld::new();
-    let (support, _) = world.insert(
-        RigidBodyBuilder::fixed().translation(Vector::new(0.0, 2.0)),
-        ColliderBuilder::ball(0.05).sensor(true),
-    );
-    let grid = SoftBodyBuilder::grid(Vector::new(0.0, 1.5), Vector::splat(0.4), 3, 3)
-        .softness(SpringCoefficients::new(30.0, 1.0))
-        .linear_damping(2.0);
-    let handle = world.insert_soft_body(grid);
-    world.soft_bodies[handle].attach_particle(6, support, &world.bodies);
-    world.soft_bodies[handle].attach_particle(8, support, &world.bodies);
-    assert!(world.soft_bodies.has_attachments_to_rigid_body(support));
-
-    for _ in 0..1200 {
-        world.step();
-    }
-    assert!(world.soft_bodies[handle].is_sleeping());
-    let held_y = world.soft_bodies[handle].center_of_mass().y;
-
-    world.bodies.remove(
-        support,
-        &mut world.islands,
-        &mut world.colliders,
-        &mut world.impulse_joints,
-        &mut world.multibody_joints,
-        &mut world.soft_bodies,
-        true,
-    );
-    assert_eq!(world.soft_bodies[handle].particle_attachments().len(), 0);
-    assert!(!world.soft_bodies.has_attachments_to_rigid_body(support));
-
-    for _ in 0..30 {
-        world.step();
-    }
-    assert_finite(&world, handle);
-    assert!(world.soft_bodies[handle].center_of_mass().y < held_y - 0.1);
 }

@@ -1246,8 +1246,9 @@ export class Collider {
     /**
      * Computes the time of impact between this collider and a shape undergoing linear and angular rigid motion.
      *
-     * In the returned hit, `witness1` and `normal1` lie on this collider and are expressed in its
-     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its local-space.
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castShapeNonlinear(
         collider1LocalCenter: Vector,
@@ -1309,9 +1310,9 @@ export class Collider {
     /**
      * Computes the time of impact between this collider and another collider undergoing linear and angular rigid motion.
      *
-     * In the returned hit, `collider` is `collider2`; `witness1` and `normal1` lie on this collider
-     * and are expressed in its local-space, while `witness2` and `normal2` lie on `collider2` and
-     * are expressed in its local-space.
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castColliderNonlinear(
         collider1LocalCenter: Vector,
@@ -1366,8 +1367,9 @@ export class Collider {
     /**
      * Computes the time of impact between this collider and a shape undergoing linear and angular rigid motion.
      *
-     * In the returned hit, `witness1` and `normal1` lie on this collider and are expressed in its
-     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its local-space.
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castShapeNonlinear(
         collider1LocalCenter: Vector,
@@ -1433,9 +1435,9 @@ export class Collider {
     /**
      * Computes the time of impact between this collider and another collider undergoing linear and angular rigid motion.
      *
-     * In the returned hit, `collider` is `collider2`; `witness1` and `normal1` lie on this collider
-     * and are expressed in its local-space, while `witness2` and `normal2` lie on `collider2` and
-     * are expressed in its local-space.
+     * Returns native Parry hit data. Witnesses and normals may be undefined
+     * geometrically for initial penetration or an unconverged cast. No additional
+     * contact query is performed.
      */
     public castColliderNonlinear(
         collider1LocalCenter: Vector,

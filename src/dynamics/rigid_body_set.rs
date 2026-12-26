@@ -241,12 +241,10 @@ impl RigidBodySet {
         }
 
         /*
-         * Remove impulse_joints, multibody_joints, and soft-body particle attachments
-         * attached to this rigid-body.
+         * Remove impulse_joints attached to this rigid-body.
          */
         impulse_joints.remove_joints_attached_to_rigid_body(handle);
         multibody_joints.remove_joints_attached_to_rigid_body(handle);
-        soft_bodies.remove_attachments_to_rigid_body(handle);
 
         Some(rb)
     }

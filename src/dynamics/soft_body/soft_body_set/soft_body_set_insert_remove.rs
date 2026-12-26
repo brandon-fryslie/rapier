@@ -171,29 +171,4 @@ impl SoftBodySet {
         }
         Some(soft_body)
     }
-
-    /// Detaches every particle attachment targeting the given rigid body.
-    pub fn remove_attachments_to_rigid_body(&mut self, body: RigidBodyHandle) {
-        let mut detached_any = false;
-        for (_, sb) in self.bodies.iter_mut() {
-            let before = sb.attachments.len();
-            sb.attachments.retain(|a| a.body != body);
-            if sb.attachments.len() != before {
-                sb.attachments_modified = true;
-                sb.modified = true;
-                detached_any = true;
-            }
-        }
-        if detached_any {
-            self.attached_to_stale = true;
-        }
-    }
-
-    /// Returns `true` if any soft body has a particle attached to `body`.
-    #[must_use]
-    pub fn has_attachments_to_rigid_body(&self, body: RigidBodyHandle) -> bool {
-        self.bodies
-            .iter()
-            .any(|(_, sb)| sb.attachments.iter().any(|a| a.body == body))
-    }
 }

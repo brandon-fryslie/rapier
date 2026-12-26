@@ -1184,12 +1184,6 @@ impl RawSoftBodySet {
         self.0.contains(utils::soft_body_handle(handle))
     }
 
-    /// Returns `true` if any soft body has a particle attached to `body`.
-    pub fn hasAttachmentsToRigidBody(&self, body: FlatHandle) -> bool {
-        self.0
-            .has_attachments_to_rigid_body(utils::body_handle(body))
-    }
-
     /// Applies the given JavaScript function to the integer handle of each soft body managed by
     /// this set.
     pub fn forEachSoftBodyHandle(&self, f: &js_sys::Function) {
