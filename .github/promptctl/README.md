@@ -4,6 +4,12 @@ Promptctl maintains this temporary, unofficial build of [Rapier](https://rapier.
 
 This package exposes native soft contact impulses, joint parameters, nonlinear casts and collider bounds to JavaScript. It uses the unmodified [Rapier engine](https://github.com/dimforge/rapier/tree/475caa3ff4646fd9a796b67d14116256f4962bc7).
 
+## Native state in promptctl.10
+
+Use `joint.setBodies(a, b, wakeUp)` to move an existing impulse joint to another pair in the same world. It retains its handle, local frames and solver impulses. Read a unit joint’s active motor with `joint.motor()`.
+
+`shape.massProperties(density)` measures a shape without creating a body. Rigid bodies expose `kineticEnergy()`, `localPoint(world)` and `worldPoint(local)`. Point projections include the native `subshape` index. `softBody.particleForces()` returns a flat copy of the retained user forces in particle order.
+
 ## Spatial queries in promptctl.9
 
 `Bvh` indexes a snapshot of axis-aligned boxes. Pass a `Float32Array` of successive minimum and maximum corners. Call `intersectingPairs()` for overlaps in the tree or `intersectionsWithAabbs(queries)` for overlaps between the tree and another set of boxes. Each result contains pairs of input indices. Free the tree after use.
@@ -24,4 +30,4 @@ for (const { normal, impulse, tangentImpulse } of world.softContactImpulses(a, b
 
 Pass the two soft surface colliders as `a` and `b`. Normals point from the first collider to the second. The result is an owned snapshot and requires no event subscription. The solver exposes impulses without contact positions or patch areas. Use `world.contactPair` for contact manifolds involving a rigid surface.
 
-Built from [fabb365](https://github.com/brandon-fryslie/rapier/tree/fabb3656c07ebb00d2563382e4bd89ac23e39d2b). The upstream distribution is [@dimforge/rapier2d-compat](https://www.npmjs.com/package/@dimforge/rapier2d-compat).
+Built from [e1ca2d8](https://github.com/brandon-fryslie/rapier/tree/e1ca2d886a1df75c76251576053e548edcc0ee0d). The upstream distribution is [@dimforge/rapier2d-compat](https://www.npmjs.com/package/@dimforge/rapier2d-compat).

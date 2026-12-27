@@ -4,8 +4,8 @@
     "Sébastien Crozet <developer@crozet.re>"
   ],
   "description": "Rapier 2D with JavaScript access to native soft contact impulses, joint parameters, nonlinear casts, spatial queries and particle bounds. Includes WebAssembly.",
-  "version": "0.21.0-promptctl.9",
-  "gitHead": "fabb3656c07ebb00d2563382e4bd89ac23e39d2b",
+  "version": "0.21.0-promptctl.10",
+  "gitHead": "e1ca2d886a1df75c76251576053e548edcc0ee0d",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -16,7 +16,7 @@
     "dist"
   ],
   "module": "dist/rapier.mjs",
-  "homepage": "https://github.com/brandon-fryslie/rapier/tree/fabb3656c07ebb00d2563382e4bd89ac23e39d2b/bindings/typescript",
+  "homepage": "https://github.com/brandon-fryslie/rapier/tree/e1ca2d886a1df75c76251576053e548edcc0ee0d/bindings/typescript",
   "types": "dist/rapier.d.ts",
   "sideEffects": false,
   "keywords": [
