@@ -1363,6 +1363,15 @@ impl RawSoftBodySet {
         })
     }
 
+    pub fn sbParticleForces(&self, handle: FlatHandle) -> Vec<f32> {
+        self.map(handle, |sb| {
+            sb.particles()
+                .iter()
+                .flat_map(|p| p.force().to_array())
+                .collect()
+        })
+    }
+
     pub fn sbParticleRestPosition(
         &self,
         handle: FlatHandle,

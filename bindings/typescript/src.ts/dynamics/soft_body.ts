@@ -696,6 +696,14 @@ export class SoftBody {
     }
 
     /**
+     * A copy of the accumulated user forces in particle order (two or three
+     * floats per particle). These persist across steps until `resetForces`.
+     */
+    public particleForces(): Float32Array {
+        return this.rawSet.sbParticleForces(this.handle);
+    }
+
+    /**
      * The rest position of the `i`-th particle (the position its constraints hold it at).
      */
     public particleRestPosition(i: number, target?: Vector): Vector {
@@ -1141,7 +1149,7 @@ export class SoftBody {
      */
 
     /**
-     * Adds a force to every particle of this soft body (spread by mass).
+     * Adds the same force to every particle. Pinned particles ignore it.
      */
     public addForce(force: Vector, wakeUp: boolean) {
         let rawForce = VectorOps.intoRaw(force);

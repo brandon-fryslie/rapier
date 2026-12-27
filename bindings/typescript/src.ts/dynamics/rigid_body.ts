@@ -347,6 +347,34 @@ export class RigidBody {
         return VectorOps.fromBuffer(scratchBuffer, target);
     }
 
+    /** Transforms a body-local point to world space, writing into `target` if supplied. */
+    public worldPoint(local: Vector, target?: Vector): Vector {
+        return this.transformPoint(local, false, target);
+    }
+
+    /** Transforms a world-space point to body-local space, writing into `target` if supplied. */
+    public localPoint(world: Vector, target?: Vector): Vector {
+        return this.transformPoint(world, true, target);
+    }
+
+    private transformPoint(
+        point: Vector,
+        inverse: boolean,
+        target?: Vector,
+    ): Vector {
+        this.rawSet.rbTransformPoint(
+            this.handle,
+            point.x,
+            point.y,
+            // #if DIM3
+            point.z,
+            // #endif
+            inverse,
+            scratchBuffer,
+        );
+        return VectorOps.fromBuffer(scratchBuffer, target);
+    }
+
     // #if DIM2
     /**
      * The world-space orientation of this rigid-body.
@@ -628,6 +656,11 @@ export class RigidBody {
         return this.rawSet.rbAngvel(this.handle);
     }
     // #endif
+
+    /** The kinetic energy of this rigid-body, including rotation. */
+    public kineticEnergy(): number {
+        return this.rawSet.rbKineticEnergy(this.handle);
+    }
 
     /**
      * The mass of this rigid-body.

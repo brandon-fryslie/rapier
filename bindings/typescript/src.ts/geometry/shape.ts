@@ -6,6 +6,19 @@ import {Ray, RayIntersection} from "./ray";
 import {ShapeCastHit} from "./toi";
 import {ColliderHandle} from "./collider";
 
+/** Mass properties of a shape in its local coordinate system. */
+export interface ShapeMassProperties {
+    mass: number;
+    localCom: Vector;
+    // #if DIM2
+    principalInertia: number;
+    // #endif
+    // #if DIM3
+    principalInertia: Vector;
+    principalInertiaLocalFrame: Rotation;
+    // #endif
+}
+
 export abstract class Shape {
     public abstract intoRaw(): RawShape;
 
@@ -13,6 +26,36 @@ export abstract class Shape {
      * The concrete type of this shape.
      */
     public abstract get type(): ShapeType;
+
+    /**
+     * Computes this shape's mass, local center of mass and angular inertia
+     * about that center for a uniform density.
+     */
+    public massProperties(density: number): ShapeMassProperties {
+        const raw = this.intoRaw();
+        try {
+            const mass = raw.massProperties(density, scratchBuffer);
+            return {
+                mass,
+                localCom: VectorOps.fromBuffer(scratchBuffer),
+                // #if DIM2
+                principalInertia: scratchBuffer[2],
+                // #endif
+                // #if DIM3
+                principalInertia: VectorOps.new(
+                    scratchBuffer[3],
+                    scratchBuffer[4],
+                    scratchBuffer[5],
+                ),
+                principalInertiaLocalFrame: RotationOps.fromBuffer(
+                    scratchBuffer.subarray(6),
+                ),
+                // #endif
+            };
+        } finally {
+            raw.free();
+        }
+    }
 
     /**
      * instant mode without cache

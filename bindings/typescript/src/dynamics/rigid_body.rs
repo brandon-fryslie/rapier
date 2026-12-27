@@ -8,6 +8,28 @@ use rapier::dynamics::MassProperties;
 use rapier::math::{Rotation, Vector};
 use wasm_bindgen::prelude::*;
 
+impl RawRigidBodySet {
+    fn transform_point(
+        &self,
+        handle: FlatHandle,
+        point: Vector,
+        inverse: bool,
+        scratch_buffer: &js_sys::Float32Array,
+    ) {
+        self.map(handle, |rb| {
+            let result = if inverse {
+                rb.position().inverse_transform_point(point)
+            } else {
+                rb.position().transform_point(point)
+            };
+            scratch_buffer.set_index(0, result.x);
+            scratch_buffer.set_index(1, result.y);
+            #[cfg(feature = "dim3")]
+            scratch_buffer.set_index(2, result.z);
+        });
+    }
+}
+
 #[wasm_bindgen]
 impl RawRigidBodySet {
     /// The world-space translation of this rigid-body.
@@ -35,6 +57,33 @@ impl RawRigidBodySet {
             scratch_buffer.set_index(1, u.y);
             scratch_buffer.set_index(2, u.z);
         });
+    }
+
+    /// Transform a point by this body's current pose or its inverse.
+    #[cfg(feature = "dim2")]
+    pub fn rbTransformPoint(
+        &self,
+        handle: FlatHandle,
+        x: f32,
+        y: f32,
+        inverse: bool,
+        scratch_buffer: &js_sys::Float32Array,
+    ) {
+        self.transform_point(handle, Vector::new(x, y), inverse, scratch_buffer);
+    }
+
+    /// Transform a point by this body's current pose or its inverse.
+    #[cfg(feature = "dim3")]
+    pub fn rbTransformPoint(
+        &self,
+        handle: FlatHandle,
+        x: f32,
+        y: f32,
+        z: f32,
+        inverse: bool,
+        scratch_buffer: &js_sys::Float32Array,
+    ) {
+        self.transform_point(handle, Vector::new(x, y, z), inverse, scratch_buffer);
     }
 
     /// The world-space orientation of this rigid-body.
@@ -512,6 +561,11 @@ impl RawRigidBodySet {
 
     pub fn rbSetSoftCcdPrediction(&mut self, handle: FlatHandle, prediction: f32) {
         self.map_mut(handle, |rb| rb.set_soft_ccd_prediction(prediction))
+    }
+
+    /// The kinetic energy of this rigid-body.
+    pub fn rbKineticEnergy(&self, handle: FlatHandle) -> f32 {
+        self.map(handle, |rb| rb.kinetic_energy())
     }
 
     /// The mass of this rigid-body.

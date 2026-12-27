@@ -20,6 +20,8 @@ export class PointProjection {
      * Is the point inside of the collider?
      */
     isInside: boolean;
+    /** Index of the projected part (e.g. the triangle of a mesh), zero for simple shapes. */
+    subshape = 0;
 
     constructor(point: Vector, isInside: boolean) {
         this.point = point;
@@ -37,9 +39,8 @@ export class PointProjection {
     ): PointProjection {
         if (!raw) return null;
 
-        raw.point(scratchBuffer);
-
         target ??= new PointProjection(VectorOps.zeros(), false);
+        target.subshape = raw.point(scratchBuffer);
         target.point = VectorOps.fromBuffer(scratchBuffer, target.point);
         target.isInside = raw.isInside();
 
@@ -64,6 +65,8 @@ export class PointColliderProjection {
      * Is the point inside of the collider?
      */
     isInside: boolean;
+    /** Index of the projected part (e.g. the triangle of a mesh), zero for simple shapes. */
+    subshape = 0;
 
     /**
      * The type of the geometric feature the point was projected on.
@@ -102,10 +105,9 @@ export class PointColliderProjection {
     ): PointColliderProjection {
         if (!raw) return null;
 
-        raw.point(scratchBuffer);
-
         target ??= new PointColliderProjection(null, VectorOps.zeros(), false);
         target.collider = colliderSet.get(raw.colliderHandle());
+        target.subshape = raw.point(scratchBuffer);
         target.point = VectorOps.fromBuffer(scratchBuffer, target.point);
         target.isInside = raw.isInside();
         target.featureType = raw.featureType() as number as FeatureType;

@@ -46,6 +46,20 @@ export enum MotorModel {
     ForceBased,
 }
 
+/** A snapshot of a joint motor's settings and most recent solver impulse. */
+export interface JointMotor {
+    /** Target distance or angle (radians). */
+    targetPos: number;
+    /** Target linear or angular velocity (radians per second for angles). */
+    targetVel: number;
+    stiffness: number;
+    damping: number;
+    /** Maximum motor force or torque. */
+    maxForce: number;
+    impulse: number;
+    model: MotorModel;
+}
+
 /**
  * An enum representing a single joint axis, used to configure per-axis joint
  * properties like the motors of a spherical joint.
@@ -159,6 +173,26 @@ export class ImpulseJoint {
      */
     public body2(): RigidBody {
         return this.bodySet.get(this.rawSet.jointBodyHandle2(this.handle));
+    }
+
+    /**
+     * Reattaches this joint to bodies in the same world, keeping its handle,
+     * local frames, settings and accumulated impulses.
+     *
+     * @param wakeUp - Wake the old and new bodies when the endpoints change.
+     * @returns False if the joint has been removed.
+     */
+    public setBodies(
+        body1: RigidBody,
+        body2: RigidBody,
+        wakeUp: boolean,
+    ): boolean {
+        return this.rawSet.jointSetBodies(
+            this.handle,
+            body1.handle,
+            body2.handle,
+            wakeUp,
+        );
     }
 
     /**
@@ -368,6 +402,29 @@ export class UnitImpulseJoint extends ImpulseJoint {
      */
     public setLimits(min: number, max: number) {
         this.rawSet.jointSetLimits(this.handle, this.rawAxis(), min, max);
+    }
+
+    /**
+     * Returns a copy of the free axis's motor state, or undefined when the
+     * axis has no motor. Reading the motor leaves sleeping bodies asleep.
+     */
+    public motor(): JointMotor | undefined {
+        const model = this.rawSet.jointMotor(
+            this.handle,
+            this.rawAxis(),
+            scratchBuffer,
+        );
+        if (model === undefined) return undefined;
+
+        return {
+            targetPos: scratchBuffer[0],
+            targetVel: scratchBuffer[1],
+            stiffness: scratchBuffer[2],
+            damping: scratchBuffer[3],
+            maxForce: scratchBuffer[4],
+            impulse: scratchBuffer[5],
+            model: model as number as MotorModel,
+        };
     }
 
     public configureMotorModel(model: MotorModel) {

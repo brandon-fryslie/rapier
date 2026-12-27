@@ -12,21 +12,14 @@ pub struct RawPointProjection(pub(crate) PointProjection);
 
 #[wasm_bindgen]
 impl RawPointProjection {
-    /// Writes the projected point components into the given scratch buffer.
-    #[cfg(feature = "dim2")]
-    pub fn point(&self, scratch_buffer: &js_sys::Float32Array) {
+    /// Writes the projected point and returns the native subshape index.
+    pub fn point(&self, scratch_buffer: &js_sys::Float32Array) -> u32 {
         let u = self.0.point;
         scratch_buffer.set_index(0, u.x);
         scratch_buffer.set_index(1, u.y);
-    }
-
-    /// Writes the projected point components into the given scratch buffer.
-    #[cfg(feature = "dim3")]
-    pub fn point(&self, scratch_buffer: &js_sys::Float32Array) {
-        let u = self.0.point;
-        scratch_buffer.set_index(0, u.x);
-        scratch_buffer.set_index(1, u.y);
+        #[cfg(feature = "dim3")]
         scratch_buffer.set_index(2, u.z);
+        self.0.subshape
     }
 
     pub fn isInside(&self) -> bool {
@@ -47,21 +40,14 @@ impl RawPointColliderProjection {
         utils::flat_handle(self.handle.0)
     }
 
-    /// Writes the projected point components into the given scratch buffer.
-    #[cfg(feature = "dim2")]
-    pub fn point(&self, scratch_buffer: &js_sys::Float32Array) {
+    /// Writes the projected point and returns the native subshape index.
+    pub fn point(&self, scratch_buffer: &js_sys::Float32Array) -> u32 {
         let u = self.proj.point;
         scratch_buffer.set_index(0, u.x);
         scratch_buffer.set_index(1, u.y);
-    }
-
-    /// Writes the projected point components into the given scratch buffer.
-    #[cfg(feature = "dim3")]
-    pub fn point(&self, scratch_buffer: &js_sys::Float32Array) {
-        let u = self.proj.point;
-        scratch_buffer.set_index(0, u.x);
-        scratch_buffer.set_index(1, u.y);
+        #[cfg(feature = "dim3")]
         scratch_buffer.set_index(2, u.z);
+        self.proj.subshape
     }
 
     pub fn isInside(&self) -> bool {

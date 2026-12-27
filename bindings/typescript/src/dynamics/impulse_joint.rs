@@ -1,7 +1,7 @@
 use crate::dynamics::{RawImpulseJointSet, RawJointAxis, RawJointType, RawMotorModel};
 use crate::math::{RawRotation, RawVector};
 use crate::utils::{self, FlatHandle};
-use rapier::dynamics::JointAxis;
+use rapier::dynamics::{JointAxis, MotorModel};
 use rapier::math::Pose;
 use wasm_bindgen::prelude::*;
 
@@ -20,6 +20,24 @@ impl RawImpulseJointSet {
     /// The unique integer identifier of the second rigid-body this joint is attached to.
     pub fn jointBodyHandle2(&self, handle: FlatHandle) -> FlatHandle {
         self.map(handle, |j| utils::flat_handle(j.body2().0))
+    }
+
+    /// Reattaches the joint to a pair of bodies, returning false for a stale joint handle.
+    pub fn jointSetBodies(
+        &mut self,
+        handle: FlatHandle,
+        body1: FlatHandle,
+        body2: FlatHandle,
+        wake_up: bool,
+    ) -> bool {
+        self.0
+            .set_bodies(
+                utils::impulse_joint_handle(handle),
+                utils::body_handle(body1),
+                utils::body_handle(body2),
+                wake_up,
+            )
+            .is_some()
     }
 
     /// The angular part of the joint’s local frame relative to the first rigid-body it is attached to.
@@ -240,6 +258,28 @@ impl RawImpulseJointSet {
         self.map_mut(handle, |j| {
             j.data.set_limits(axis.into(), [min, max]);
         });
+    }
+
+    /// Copies the active motor's state and returns its model, or None for a passive axis.
+    pub fn jointMotor(
+        &self,
+        handle: FlatHandle,
+        axis: RawJointAxis,
+        scratch_buffer: &js_sys::Float32Array,
+    ) -> Option<RawMotorModel> {
+        self.map(handle, |j| {
+            let motor = j.data.motor(axis.into())?;
+            scratch_buffer.set_index(0, motor.target_pos);
+            scratch_buffer.set_index(1, motor.target_vel);
+            scratch_buffer.set_index(2, motor.stiffness);
+            scratch_buffer.set_index(3, motor.damping);
+            scratch_buffer.set_index(4, motor.max_force);
+            scratch_buffer.set_index(5, motor.impulse);
+            Some(match motor.model {
+                MotorModel::AccelerationBased => RawMotorModel::AccelerationBased,
+                MotorModel::ForceBased => RawMotorModel::ForceBased,
+            })
+        })
     }
 
     pub fn jointConfigureMotorModel(

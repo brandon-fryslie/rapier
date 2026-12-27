@@ -335,6 +335,30 @@ pub struct RawShape(pub(crate) SharedShape);
 
 #[wasm_bindgen]
 impl RawShape {
+    /// Returns the mass and writes the local center of mass, principal inertia,
+    /// and (in 3D) principal inertia frame to the scratch buffer.
+    pub fn massProperties(&self, density: f32, scratch_buffer: &js_sys::Float32Array) -> f32 {
+        let props = self.0.mass_properties(density);
+        scratch_buffer.set_index(0, props.local_com.x);
+        scratch_buffer.set_index(1, props.local_com.y);
+        #[cfg(feature = "dim2")]
+        scratch_buffer.set_index(2, props.principal_inertia());
+        #[cfg(feature = "dim3")]
+        {
+            let inertia = props.principal_inertia();
+            let frame = props.principal_inertia_local_frame;
+            scratch_buffer.set_index(2, props.local_com.z);
+            scratch_buffer.set_index(3, inertia.x);
+            scratch_buffer.set_index(4, inertia.y);
+            scratch_buffer.set_index(5, inertia.z);
+            scratch_buffer.set_index(6, frame.x);
+            scratch_buffer.set_index(7, frame.y);
+            scratch_buffer.set_index(8, frame.z);
+            scratch_buffer.set_index(9, frame.w);
+        }
+        props.mass()
+    }
+
     pub fn shapeType(&self) -> RawShapeType {
         match self.0.shape_type() {
             rapier::geometry::ShapeType::Ball => RawShapeType::Ball,
